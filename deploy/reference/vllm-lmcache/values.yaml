@@ -17,9 +17,11 @@ servingEngineSpec:
   runtimeClassName: "nvidia"
   modelSpec:
     - name: "llama31-8b-daos"
-      repository: "registry.gitlab.gluesys.com/exastor/daos-images/vllm-lmcache-daos"
-      tag: "0.30.0-0.5.5-20261028"
-      imagePullSecret: "gitlab-registry"   # 사내 레지스트리 (네임스페이스마다 있어야 한다)
+      # not published (10 GB): build it from images/vllm-lmcache-daos/ in
+      # github.com/gluesys/daos-images and push it to a registry you pull from
+      repository: "<your-registry>/vllm-lmcache-daos"
+      tag: "0.30.0-0.5.5"
+      # imagePullSecret: "<secret>"      # if that registry needs one (per namespace)
       # a local snapshot on the GPU node (cxl2:/mnt/nvme1/hf_cache); the pod
       # sees it through the hostPath below, offline
       modelURL: "meta-llama/Llama-3.1-8B-Instruct"
