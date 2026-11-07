@@ -10,7 +10,7 @@
 | [002](ADR-002-device-and-network-binding.md) | VFIO host preparation as a DaemonSet, `hostNetwork`, `ofi+verbs`; and the 2026-09-22 revision that allows `kdev`/`file` for testing only | **yes** |
 | [003](ADR-003-upgrade-model.md) | the full-stop upgrade is the first-class procedure until DAOS 3.0 | **yes** |
 | [004](ADR-004-s3-gateway.md) | `S3Service` drives a versitygw gateway straight through `libdfs`, no dfuse | **yes** |
-| [005](ADR-005-daos-baseline.ko.md) | the DAOS baseline is the upstream RPM; our differentiation sits outside DAOS | — *(Korean, internal)* |
+| [005](ADR-005-daos-baseline.ko.md) | the DAOS baseline is the upstream RPM; our differentiation sits outside DAOS. Revision 1 (2026-11-07) reopens a second, extended edition, gated on fixing its format conflicts first | — *(Korean, internal)* |
 
 ## How to read this directory
 
