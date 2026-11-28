@@ -91,8 +91,7 @@ func externalPoolCase() {
 	By("creating a DAOS pool outside the operator, with settings the operator would not choose")
 	// reintegration data_sync and self_heal exclude;rebuild: a managed pool would be set back to
 	// incremental (ReintegrationModeDrift). Created by dmg, so no DaosPool owns it.
-	dmgOnce("e2e-ext-create", "pool", "create", "-z", poolSize()+"B",
-		"-P", "rd_fac:0,reintegration:data_sync,self_heal:exclude;rebuild", extLabel)
+	dmgOnce("e2e-ext-create", "pool", "create", "-z", poolSize()+"B", "-P", "rd_fac:0,reintegration:data_sync", extLabel)
 	DeferCleanup(func() {
 		_, _ = kubectlE("delete", "pod", "e2e-ext-writer", "e2e-ext-reader", "--wait=true", "--timeout=3m")
 		_, _ = kubectlE("delete", "pvc", "e2e-ext", "--wait=true", "--timeout=3m")
@@ -104,6 +103,8 @@ func externalPoolCase() {
 		// the operator never destroys it: whoever created it does
 		dmgOnce("e2e-ext-destroy", "pool", "destroy", "--recursive", "--force", extLabel)
 	})
+	// self_heal is not accepted at create (DER_INVAL, see the controller's kvcache path): set it after
+	dmgOnce("e2e-ext-setprop", "pool", "set-prop", extLabel, "self_heal:exclude;rebuild")
 
 	By("referencing it with spec.external and spec.label")
 	apply(fmt.Sprintf(`apiVersion: daos.gluesys.com/v1alpha1
