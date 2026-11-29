@@ -53,6 +53,14 @@ that use DAOS PVCs, delete that node's `daos-csi-node` pod and let the pods come
 back. With `csi.mountMode: pod` a plugin restart leaves running volumes alone;
 switching from `process` to `pod` is itself such a restart, so drain first.
 
+**Rolling back below v0.3.1 with external pools.** An operator older than v0.3.1
+does not know `spec.external` and treats every `DaosPool` as its own: it takes
+`metadata.name` as the DAOS label, creates a pool when none has that label, sets
+properties back to the spec, and destroys the pool, containers included, when the
+`DaosPool` is deleted with `destroy-approved`. So before rolling back, while v0.3.1
+still runs, move the workloads off the PVCs of external pools and delete those
+`DaosPool`s: v0.3.1 only drops the reference (`DestroyRefused`) and leaves the pool.
+
 ## Uninstall
 
 **Delete the custom resources before the release, while the operator is still
