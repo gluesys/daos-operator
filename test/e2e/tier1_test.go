@@ -615,6 +615,10 @@ spec:
 	// Case 15: interception injection (interception_test.go).
 	It("injects the interception library into pods that ask for it and leaves the others on dfuse (case 15)", interceptionCase)
 
+	// Case 17: a pool someone else manages (externalpool_test.go). Before case 16, which
+	// switches CSI to mount pods for good.
+	It("serves volumes from an external pool and never creates, changes or destroys it (case 17)", externalPoolCase)
+
 	// Case 16 switches CSI to mount pods and keeps it there: after the other CSI cases.
 	It("keeps writing through a CSI node plugin restart with mount pods (case 16)", mountPodCase)
 

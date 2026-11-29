@@ -253,6 +253,11 @@ FlexA 처럼 풀을 콘솔에서 관리하는 시스템에 붙으면 관리 주�
   반대로 `external` 을 끄는 것은 풀이 생긴 뒤에는 거부한다. 남이 관리하던 풀을 operator 가 조용히 바꾸기 시작하게 되기 때문이다.
 - rank 연산(`rank-op` 어노테이션)은 풀이 아니라 시스템 단위라 이 옵션과 무관하다. 남이 운영하는 시스템에서는 쓰지 않는다.
 - 근거: hub 4f8feaf4 17절(FlexA DAOS 와 operator·daos-csi·provisiond 역할 경계, 11-28 결정).
+- 검증: e2e Tier 1 case 17(`test/e2e/externalpool_test.go`)이 dmg 로 만든 풀을 참조해 status·외부 변경 유지·PVC 쓰기/읽기·`DestroyRefused` 와
+  풀 잔존, query 외 pool Job 0 개를 확인한다. 2026-11-29 FlexA DAOS(XaCI5-21, daos_flexa 2.8.1) + 레인 A 에서 손으로도 확인했다.
+- **실기 함정**: K8s 노드의 IB 인터페이스에 주소가 둘이면(레인 A ib0 의 10.10.36.x 에 FlexA 대역 172.22.94.x 를 덧붙인 경우) DAOS 클라이언트가
+  첫 주소를 자기 주소로 알려 엔진이 답하지 못하고 `daos` 초기화가 `DER_TIMEDOUT` 으로 끝난다(dmg 는 TCP 라 정상). 노드의 IB 주소는 DAOS 데이터망
+  대역 하나로 둔다.
 
 ## rank 멤버십 조작 (#20)
 rank 를 빼고 넣는 일은 데이터가 어디 있느냐를 바꾸는 결정이라 operator 가 스스로 하지 않는다. 죽은 rank 는 **보고**할 뿐 쫓아내지 않는다.
