@@ -146,7 +146,7 @@ print("ok" if ok else "bad: " + args)' 2>&1)
     for case in "$pre_chart --set csi.image.tag= --set csi.mountPod.drainWait=2m|refused" \
                 "$new_chart --set csi.image.tag= --set csi.mountPod.drainWait=2m|--mount-drain-wait=2m" \
                 "$pre_chart --set csi.mountPod.drainWait=2m|--mount-drain-wait=2m" \
-                "$pre_chart|"; do
+                "$pre_chart --set csi.image.tag= --set csi.mountPod.drainWait=|"; do
         args="${case%%|*}"; want="${case#*|}"; got=$(drainwait $args)
         if [ "$got" = "$want" ]; then echo "ok    csi drainWait ${args#$out/} -> ${want:-no flag}"
         else echo "FAIL  csi drainWait ${args#$out/}: '$got', want '${want:-no flag}'"; fail=1; fi
