@@ -144,6 +144,10 @@ rules:
   - apiGroups: [""]
     resources: [pods]
     verbs: [get, list, watch, create, delete]
+  # MountLost / Remounted / RemountFailed on the mount pods (ADR-csi-002 §4)
+  - apiGroups: [""]
+    resources: [events]
+    verbs: [create, patch]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
@@ -331,6 +335,7 @@ spec:
             {{- with $dfuse }}, {{ printf "--dfuse-args=%s" (join "," .) | quote }}{{ end }}
             {{- if eq $mm "pod" }}, "--mount-mode=pod", "--mount-namespace={{ $ns }}", {{ printf "--mount-image=%s" ($mp.image | default .Values.system.spec.images.client) | quote }}, {{ printf "--mount-agent-dir=%s" $agentDir | quote }}, {{ printf "--mount-priority-class=%s" ($mp.priorityClassName | default "system-node-critical") | quote }}
             {{- with $mp.memory }}, {{ printf "--mount-memory=%s" . | quote }}{{ end }}
+            {{- with $mp.drainWait }}, {{ printf "--mount-drain-wait=%s" . | quote }}{{ end }}
             {{- with .Values.imagePullSecrets }}{{ $names := list }}{{ range . }}{{ $names = append $names (.name | default .) }}{{ end }}, {{ printf "--mount-pull-secrets=%s" (join "," $names) | quote }}{{ end }}
             {{- end }}]
           env:

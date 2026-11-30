@@ -291,6 +291,10 @@
             },
             "priorityClassName": {
               "type": "string"
+            },
+            "drainWait": {
+              "type": "string",
+              "description": "how long a mount pod being deleted waits for the pods still using its mount before it stops (preStop; kubectl drain evicts both at once). The grace period is this plus 30s. Empty = the driver default, 5m. Needs a daos-csi image with --mount-drain-wait (mount pod stage 2)."
             }
           }
         },
