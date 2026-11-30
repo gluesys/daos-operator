@@ -25,6 +25,11 @@
 {{- if and (eq $mm "pod") (not .Values.csi.image.tag) (semverCompare "<0.3.0-0" (trimPrefix "v" .Chart.AppVersion)) }}
 {{- fail (printf "csi.mountMode pod needs a daos-csi image with --mount-mode (daos-csi !10 or later); the default for appVersion %s does not have it: set csi.image.tag" .Chart.AppVersion) }}
 {{- end }}
+{{- /* --mount-drain-wait came with mount pod stage 2, after v0.3.1: an older default image would
+     exit on the unknown flag */}}
+{{- if and (eq $mm "pod") $mp.drainWait (not .Values.csi.image.tag) (semverCompare "<0.3.2-0" (trimPrefix "v" .Chart.AppVersion)) }}
+{{- fail (printf "csi.mountPod.drainWait needs a daos-csi image with --mount-drain-wait (mount pod stage 2); the default for appVersion %s does not have it: set csi.image.tag, or leave drainWait empty" .Chart.AppVersion) }}
+{{- end }}
 {{- $img := printf "%s:%s" .Values.csi.image.repository (include "daos-operator.tag" (list .Values.csi.image.tag .Chart.AppVersion "csi.image.tag")) }}
 # exastor/daos-csi (deploy/ mirrored as templates). One CSI deployment per DaosSystem:
 # the node DaemonSet's daos_agent sidecar reads <system>-agent, so csi.system must
