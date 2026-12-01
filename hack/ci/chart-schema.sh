@@ -134,6 +134,23 @@ print("ok" if ok else "bad: " + args)' 2>&1)
         if [ "$got" = "$want" ]; then echo "ok    csi mountMode pod, default image, appVersion $app $want"
         else echo "FAIL  csi mountMode pod, default image, appVersion $app: $got, want $want"; fail=1; fi
     done
+    # csi.mountPod.drainWait passes --mount-drain-wait (mount pod stage 2): refused with a default
+    # image that predates it, rendered with an image tag or a later appVersion, absent when empty
+    for v in 0.3.1 0.3.2; do rm -rf "$out/chart-appversion-v$v"; cp -r "$chart" "$out/chart-appversion-v$v"
+        sed -i "s/^appVersion: .*/appVersion: \"v$v\"/" "$out/chart-appversion-v$v/Chart.yaml"; done
+    pre_chart="$out/chart-appversion-v0.3.1"; new_chart="$out/chart-appversion-v0.3.2"
+    drainwait() { local dir=$1; shift; res=$(helm template daos-operator "$dir" -n daos-system -f "$chart/ci/csi-mountpod-values.yaml" "$@" 2>&1) && rc=0 || rc=$?
+        if [ $rc -ne 0 ] && grep -q "needs a daos-csi image with --mount-drain-wait" <<<"$res"; then echo refused
+        elif [ $rc -ne 0 ]; then echo "failed: $(tail -1 <<<"$res")"
+        else grep -o -e '--mount-drain-wait=[^"]*' <<<"$res" | head -1 || true; fi; }
+    for case in "$pre_chart --set csi.image.tag= --set csi.mountPod.drainWait=2m|refused" \
+                "$new_chart --set csi.image.tag= --set csi.mountPod.drainWait=2m|--mount-drain-wait=2m" \
+                "$pre_chart --set csi.mountPod.drainWait=2m|--mount-drain-wait=2m" \
+                "$pre_chart --set csi.image.tag= --set csi.mountPod.drainWait=|"; do
+        args="${case%%|*}"; want="${case#*|}"; got=$(drainwait $args)
+        if [ "$got" = "$want" ]; then echo "ok    csi drainWait ${args#$out/} -> ${want:-no flag}"
+        else echo "FAIL  csi drainWait ${args#$out/}: '$got', want '${want:-no flag}'"; fail=1; fi
+    done
 fi
 # A tag that YAML/--set reads as a number (all-digit commit hash) must be refused, not rendered
 # as "%!s(float64=...)" (daos-operator MR !8, 2026-10-03). Only once the chart has the guard.

@@ -53,6 +53,15 @@ that use DAOS PVCs, delete that node's `daos-csi-node` pod and let the pods come
 back. With `csi.mountMode: pod` a plugin restart leaves running volumes alone;
 switching from `process` to `pod` is itself such a restart, so drain first.
 
+In pod mode the mount pods wait in a preStop hook while pods on the node still use
+their mount (up to `csi.mountPod.drainWait`, default 5m), so `kubectl drain` no
+longer takes a volume from under an application that is still shutting down. If a
+volume's dfuse dies, the node plugin leaves a `MountLost` Event on its mount pod.
+With the StorageClass parameter `remountOnRecover: "true"` it binds the mount into
+the pods again once dfuse is back; a container sees that only with
+`mountPropagation: HostToContainer` on its volumeMount, and files it held open stay
+lost. These need a daos-csi image with mount pod stage 2.
+
 **Rolling back below v0.3.1 with external pools.** An operator older than v0.3.1
 does not know `spec.external` and treats every `DaosPool` as its own: it takes
 `metadata.name` as the DAOS label, creates a pool when none has that label, sets
