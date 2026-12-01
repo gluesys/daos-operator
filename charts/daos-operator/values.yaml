@@ -146,7 +146,7 @@ csi:
     priorityClassName: system-node-critical
     # how long a mount pod being deleted waits for the pods still using its mount before it stops
     # (preStop; kubectl drain evicts both at once). The grace period is this plus 30s. Empty =
-    # the driver default, 5m. Needs a daos-csi image with --mount-drain-wait (mount pod stage 2).
+    # the driver default, 5m. Needs daos-csi v0.3.2 or later (--mount-drain-wait).
     drainWait: ""
   # node plugin DaemonSet update strategy. OnDelete lets the operator of the cluster choose when
   # each node's plugin restarts: with mountMode process a restart cuts the DAOS volumes of the
