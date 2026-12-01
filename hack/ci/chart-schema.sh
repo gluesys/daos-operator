@@ -152,7 +152,8 @@ print("ok" if ok else "bad: " + args)' 2>&1)
         else echo "FAIL  csi drainWait ${args#$out/}: '$got', want '${want:-no flag}'"; fail=1; fi
     done
     # csi.mountPod.safeToEvict=false passes --mount-safe-to-evict=false (the driver default is true):
-    # refused with a default image that predates the flag, nothing passed for true, and the node
+    # refused when the image's tag (default or explicit vX.Y.Z) predates the flag, trusted for a tag
+    # that names no version, nothing passed for true, and the node
     # plugin may patch pods (it fixes the annotation on mount pods it adopts)
     rm -rf "$out/chart-appversion-v0.3.3"; cp -r "$chart" "$out/chart-appversion-v0.3.3"
     sed -i 's/^appVersion: .*/appVersion: "v0.3.3"/' "$out/chart-appversion-v0.3.3/Chart.yaml"
@@ -165,7 +166,10 @@ print("ok" if ok else "bad: " + args)' 2>&1)
                 "$ste_chart --set csi.image.tag= --set csi.mountPod.safeToEvict=false|--mount-safe-to-evict=false" \
                 "$old_chart --set csi.mountPod.safeToEvict=false|--mount-safe-to-evict=false" \
                 "$old_chart --set csi.image.tag=|" \
-                "$ste_chart --set csi.image.tag= --set csi.mountPod.safeToEvict=true|"; do
+                "$ste_chart --set csi.image.tag= --set csi.mountPod.safeToEvict=true|" \
+                "$ste_chart --set csi.image.tag=v0.3.2 --set csi.mountPod.safeToEvict=false|refused" \
+                "$old_chart --set csi.image.tag=v0.3.3 --set csi.mountPod.safeToEvict=false|--mount-safe-to-evict=false" \
+                "$old_chart --set csi.image.tag=stage2-2d32cb6 --set csi.mountPod.safeToEvict=false|--mount-safe-to-evict=false"; do
         args="${case%%|*}"; want="${case#*|}"; got=$(safeevict $args)
         if [ "$got" = "$want" ]; then echo "ok    csi safeToEvict ${args#$out/} -> ${want:-no flag}"
         else echo "FAIL  csi safeToEvict ${args#$out/}: '$got', want '${want:-no flag}'"; fail=1; fi
