@@ -108,6 +108,16 @@ that use DAOS PVCs, delete that node's `daos-csi-node` pod and let the pods come
 back. With `csi.mountMode: pod` a plugin restart leaves running volumes alone;
 switching from `process` to `pod` is itself such a restart, so drain first.
 
+**Host mounts restart on any chart version change with `RollingUpdate`.** The
+`hostMounts` DaemonSets carry the chart's version labels in their pod template, so a
+new chart version, even one that changes nothing else, changes every one of them. With
+the default `updateStrategy: OnDelete` nothing restarts until you delete a pod; with
+`RollingUpdate` dfuse restarts on each node right away, and consumers that bound a
+directory inside the mount get `ENOTCONN` until they are restarted
+([host-mount.md §3](https://github.com/gluesys/daos-operator/blob/main/doc/host-mount.md#3-users-of-the-mount-and-what-a-dfuse-restart-does-to-them)).
+To choose when, upgrade with `--set hostMounts[N].updateStrategy.type=OnDelete`, then
+node by node drain the consumers, delete that node's host mount pod and let them back.
+
 In pod mode the mount pods wait in a preStop hook while pods on the node still use
 their mount (up to `csi.mountPod.drainWait`, default 5m), so `kubectl drain` no
 longer takes a volume from under an application that is still shutting down. If a
