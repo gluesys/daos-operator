@@ -151,6 +151,37 @@ print("ok" if ok else "bad: " + args)' 2>&1)
         if [ "$got" = "$want" ]; then echo "ok    csi drainWait ${args#$out/} -> ${want:-no flag}"
         else echo "FAIL  csi drainWait ${args#$out/}: '$got', want '${want:-no flag}'"; fail=1; fi
     done
+    # csi.mountPod.safeToEvict=false passes --mount-safe-to-evict=false (the driver default is true):
+    # refused when the image's tag (default or an explicit whole SemVer) predates the flag, trusted
+    # for any other tag (no version, or one semverCompare cannot read), nothing passed for true, and the node
+    # plugin may patch pods (it fixes the annotation on mount pods it adopts)
+    rm -rf "$out/chart-appversion-v0.3.3"; cp -r "$chart" "$out/chart-appversion-v0.3.3"
+    sed -i 's/^appVersion: .*/appVersion: "v0.3.3"/' "$out/chart-appversion-v0.3.3/Chart.yaml"
+    old_chart="$out/chart-appversion-v0.3.2"; ste_chart="$out/chart-appversion-v0.3.3"
+    safeevict() { local dir=$1; shift; res=$(helm template daos-operator "$dir" -n daos-system -f "$chart/ci/csi-mountpod-values.yaml" "$@" 2>&1) && rc=0 || rc=$?
+        if [ $rc -ne 0 ] && grep -q "needs a daos-csi image with --mount-safe-to-evict" <<<"$res"; then echo refused
+        elif [ $rc -ne 0 ]; then echo "failed: $(tail -1 <<<"$res")"
+        else grep -o -e '--mount-safe-to-evict=[^"]*' <<<"$res" | head -1 || true; fi; }
+    for case in "$old_chart --set csi.image.tag= --set csi.mountPod.safeToEvict=false|refused" \
+                "$ste_chart --set csi.image.tag= --set csi.mountPod.safeToEvict=false|--mount-safe-to-evict=false" \
+                "$old_chart --set csi.mountPod.safeToEvict=false|--mount-safe-to-evict=false" \
+                "$old_chart --set csi.image.tag=|" \
+                "$ste_chart --set csi.image.tag= --set csi.mountPod.safeToEvict=true|" \
+                "$ste_chart --set csi.image.tag=v0.3.2 --set csi.mountPod.safeToEvict=false|refused" \
+                "$old_chart --set csi.image.tag=v0.3.3 --set csi.mountPod.safeToEvict=false|--mount-safe-to-evict=false" \
+                "$ste_chart --set csi.image.tag=v0.3.2-rc.1 --set csi.mountPod.safeToEvict=false|refused" \
+                "$old_chart --set csi.image.tag=v0.3.3_hotfix --set csi.mountPod.safeToEvict=false|--mount-safe-to-evict=false" \
+                "$old_chart --set csi.image.tag=stage2-2d32cb6 --set csi.mountPod.safeToEvict=false|--mount-safe-to-evict=false"; do
+        args="${case%%|*}"; want="${case#*|}"; got=$(safeevict $args)
+        if [ "$got" = "$want" ]; then echo "ok    csi safeToEvict ${args#$out/} -> ${want:-no flag}"
+        else echo "FAIL  csi safeToEvict ${args#$out/}: '$got', want '${want:-no flag}'"; fail=1; fi
+    done
+    # the pods rule of the node plugin's mount Role (documents split on ---)
+    if helm template daos-operator "$chart" -n daos-system -f "$chart/ci/csi-mountpod-values.yaml" \
+        | awk '/^---/{r=0} /^kind: Role$/{k=1} /^  name: daos-csi-node-mount$/{if(k)r=1} /^kind:/{if($2!="Role")k=0} r' \
+        | grep -A2 'resources: \[pods\]' | grep -q 'verbs: \[.*patch'; then
+        echo "ok    csi node mount Role may patch pods"
+    else echo "FAIL  csi node mount Role lacks patch on pods"; fail=1; fi
 fi
 # A tag that YAML/--set reads as a number (all-digit commit hash) must be refused, not rendered
 # as "%!s(float64=...)" (daos-operator MR !8, 2026-10-03). Only once the chart has the guard.

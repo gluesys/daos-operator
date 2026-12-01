@@ -148,6 +148,11 @@ csi:
     # (preStop; kubectl drain evicts both at once). The grace period is this plus 30s. Empty =
     # the driver default, 5m. Needs daos-csi v0.3.2 or later (--mount-drain-wait).
     drainWait: ""
+    # mark mount pods cluster-autoscaler.kubernetes.io/safe-to-evict: owned by the Node and using
+    # hostPath, they would otherwise keep the cluster autoscaler from ever removing a node with a
+    # DAOS volume. The mount follows the pods using it and preStop holds it until they are gone.
+    # false: such nodes are not scaled down. Needs daos-csi v0.3.3 or later.
+    safeToEvict: true
   # node plugin DaemonSet update strategy. OnDelete lets the operator of the cluster choose when
   # each node's plugin restarts: with mountMode process a restart cuts the DAOS volumes of the
   # pods running on that node (their mounts do not come back until the pods are recreated), so

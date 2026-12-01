@@ -295,6 +295,10 @@
             "drainWait": {
               "type": "string",
               "description": "how long a mount pod being deleted waits for the pods still using its mount before it stops (preStop; kubectl drain evicts both at once). The grace period is this plus 30s. Empty = the driver default, 5m. Needs daos-csi v0.3.2 or later (--mount-drain-wait)."
+            },
+            "safeToEvict": {
+              "type": "boolean",
+              "description": "mark mount pods cluster-autoscaler.kubernetes.io/safe-to-evict: owned by the Node and using hostPath, they would otherwise keep the cluster autoscaler from ever removing a node with a DAOS volume. The mount follows the pods using it and preStop holds it until they are gone. false: such nodes are not scaled down. Needs daos-csi v0.3.3 or later."
             }
           }
         },

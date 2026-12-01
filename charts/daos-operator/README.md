@@ -132,6 +132,13 @@ lost. It does not rebind when the rebound mount would reach both read-only and
 writable pods; it leaves a `RemountRefused` Event instead. These need daos-csi
 v0.3.2 or later.
 
+Mount pods carry `cluster-autoscaler.kubernetes.io/safe-to-evict: "true"`
+(`csi.mountPod.safeToEvict`, default true, daos-csi v0.3.3 or later). Owned by the
+Node and using hostPath, they would otherwise keep the cluster autoscaler from ever
+scaling down a node with a DAOS volume; the mount follows the pods that use it, and
+the preStop wait keeps it until they are gone. The autoscaler caps each pod's grace
+at `--max-graceful-termination-sec` (600s by default), so keep `drainWait` under 9m30s.
+
 **Rolling back below v0.3.1 with external pools.** An operator older than v0.3.1
 does not know `spec.external` and treats every `DaosPool` as its own: it takes
 `metadata.name` as the DAOS label, creates a pool when none has that label, sets
