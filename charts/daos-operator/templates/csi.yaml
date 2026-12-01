@@ -30,6 +30,12 @@
 {{- if and (eq $mm "pod") $mp.drainWait (not .Values.csi.image.tag) (semverCompare "<0.3.2-0" (trimPrefix "v" .Chart.AppVersion)) }}
 {{- fail (printf "csi.mountPod.drainWait needs a daos-csi image with --mount-drain-wait (mount pod stage 2); the default for appVersion %s does not have it: set csi.image.tag, or leave drainWait empty" .Chart.AppVersion) }}
 {{- end }}
+{{- /* --mount-safe-to-evict came after v0.3.2; only "false" is passed (the driver's default is true),
+     and an older default image would exit on it */}}
+{{- $keepNodes := and (hasKey $mp "safeToEvict") (not $mp.safeToEvict) }}
+{{- if and (eq $mm "pod") $keepNodes (not .Values.csi.image.tag) (semverCompare "<0.3.3-0" (trimPrefix "v" .Chart.AppVersion)) }}
+{{- fail (printf "csi.mountPod.safeToEvict=false needs a daos-csi image with --mount-safe-to-evict; the default for appVersion %s does not have it (its mount pods carry no autoscaler annotation anyway): set csi.image.tag, or leave safeToEvict true" .Chart.AppVersion) }}
+{{- end }}
 {{- $img := printf "%s:%s" .Values.csi.image.repository (include "daos-operator.tag" (list .Values.csi.image.tag .Chart.AppVersion "csi.image.tag")) }}
 # exastor/daos-csi (deploy/ mirrored as templates). One CSI deployment per DaosSystem:
 # the node DaemonSet's daos_agent sidecar reads <system>-agent, so csi.system must
@@ -148,7 +154,8 @@ metadata:
 rules:
   - apiGroups: [""]
     resources: [pods]
-    verbs: [get, list, watch, create, delete]
+    # patch: the cluster-autoscaler safe-to-evict annotation on adopted mount pods
+    verbs: [get, list, watch, create, delete, patch]
   # MountLost / Remounted / RemountFailed on the mount pods (ADR-csi-002 §4)
   - apiGroups: [""]
     resources: [events]
@@ -341,6 +348,7 @@ spec:
             {{- if eq $mm "pod" }}, "--mount-mode=pod", "--mount-namespace={{ $ns }}", {{ printf "--mount-image=%s" ($mp.image | default .Values.system.spec.images.client) | quote }}, {{ printf "--mount-agent-dir=%s" $agentDir | quote }}, {{ printf "--mount-priority-class=%s" ($mp.priorityClassName | default "system-node-critical") | quote }}
             {{- with $mp.memory }}, {{ printf "--mount-memory=%s" . | quote }}{{ end }}
             {{- with $mp.drainWait }}, {{ printf "--mount-drain-wait=%s" . | quote }}{{ end }}
+            {{- if $keepNodes }}, "--mount-safe-to-evict=false"{{ end }}
             {{- with .Values.imagePullSecrets }}{{ $names := list }}{{ range . }}{{ $names = append $names (.name | default .) }}{{ end }}, {{ printf "--mount-pull-secrets=%s" (join "," $names) | quote }}{{ end }}
             {{- end }}]
           env:
