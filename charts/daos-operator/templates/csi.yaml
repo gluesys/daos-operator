@@ -32,10 +32,11 @@
 {{- end }}
 {{- /* --mount-safe-to-evict came after v0.3.2; only "false" is passed (the driver's default is true),
      and an older image would exit on it. Judge the tag that is used: the appVersion default or an
-     explicit release tag (vX.Y.Z); a tag that names no version (a commit, a test build) is trusted */}}
+     explicit tag that is a whole SemVer (vX.Y.Z[-pre][+build]); any other tag (a commit, a test build,
+     v0.3.3_hotfix) is trusted, since semverCompare cannot read it */}}
 {{- $keepNodes := and (hasKey $mp "safeToEvict") (not $mp.safeToEvict) }}
 {{- $csiTag := toString (.Values.csi.image.tag | default .Chart.AppVersion) }}
-{{- if and (eq $mm "pod") $keepNodes (regexMatch "^v?[0-9]+\\.[0-9]+\\.[0-9]+" $csiTag) (semverCompare "<0.3.3-0" (trimPrefix "v" $csiTag)) }}
+{{- if and (eq $mm "pod") $keepNodes (regexMatch "^v?[0-9]+\\.[0-9]+\\.[0-9]+(-[0-9A-Za-z.-]+)?(\\+[0-9A-Za-z.-]+)?$" $csiTag) (semverCompare "<0.3.3-0" (trimPrefix "v" $csiTag)) }}
 {{- fail (printf "csi.mountPod.safeToEvict=false needs a daos-csi image with --mount-safe-to-evict (v0.3.3 or later); %s does not have it (its mount pods carry no autoscaler annotation anyway): use a later csi.image.tag, or leave safeToEvict true" $csiTag) }}
 {{- end }}
 {{- $img := printf "%s:%s" .Values.csi.image.repository (include "daos-operator.tag" (list .Values.csi.image.tag .Chart.AppVersion "csi.image.tag")) }}
