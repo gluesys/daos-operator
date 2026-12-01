@@ -8,7 +8,7 @@ system, its pools and containers; a CSI driver mounts a container as a
 `ReadWriteMany` volume; an S3 gateway serves a pool over S3; and a reference
 vLLM + LMCache workload uses a DAOS container as its KV cache.
 
-> **Version 0.3.1** is validated on our own hardware, not yet in
+> **Version 0.3.2** is validated on our own hardware, not yet in
 > production, and the API is `v1alpha1`: fields may still change between minor
 > releases. See [what was measured](#what-has-been-measured).
 
@@ -16,7 +16,7 @@ vLLM + LMCache workload uses a DAOS container as its KV cache.
 
 ```bash
 helm install daos-operator oci://ghcr.io/gluesys/charts/daos-operator \
-  --version 0.4.1 --namespace daos-system --create-namespace
+  --version 0.4.2 --namespace daos-system --create-namespace
 ```
 
 Images are public at `ghcr.io/gluesys/daos-{operator,csi,server,agent,admin,client}`.
@@ -60,7 +60,9 @@ volume's dfuse dies, the node plugin leaves a `MountLost` Event on its mount pod
 With the StorageClass parameter `remountOnRecover: "true"` it binds the mount into
 the pods again once dfuse is back; a container sees that only with
 `mountPropagation: HostToContainer` on its volumeMount, and files it held open stay
-lost. These need a daos-csi image with mount pod stage 2.
+lost. It does not rebind when the rebound mount would reach both read-only and
+writable pods; it leaves a `RemountRefused` Event instead. These need daos-csi
+v0.3.2 or later.
 
 **Rolling back below v0.3.1 with external pools.** An operator older than v0.3.1
 does not know `spec.external` and treats every `DaosPool` as its own: it takes
@@ -121,7 +123,7 @@ operator, bring the operator back alone and then delete it:
 
 ```bash
 helm install daos-operator oci://ghcr.io/gluesys/charts/daos-operator \
-  --version 0.4.1 -n daos-system --set system.create=false
+  --version 0.4.2 -n daos-system --set system.create=false
 kubectl delete daossystem <name> --wait
 helm uninstall daos-operator -n daos-system
 ```

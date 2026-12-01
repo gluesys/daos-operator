@@ -43,7 +43,7 @@ operator drops the annotation after one attempt, whatever the outcome.
 ## Install
 
 ```bash
-helm install daos-operator oci://ghcr.io/gluesys/charts/daos-operator --version 0.4.1 \
+helm install daos-operator oci://ghcr.io/gluesys/charts/daos-operator --version 0.4.2 \
   --namespace daos-system --create-namespace
 ```
 
@@ -60,7 +60,7 @@ MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEZahht5lUkAFpk1OvQtGEsU/ebjwr
 ```
 
 ```bash
-cosign verify --key cosign.pub ghcr.io/gluesys/charts/daos-operator:0.4.1
+cosign verify --key cosign.pub ghcr.io/gluesys/charts/daos-operator:0.4.2
 ```
 
 `values.schema.json` types the values the chart ships; Helm rejects a value of the wrong
@@ -115,7 +115,9 @@ volume's dfuse dies, the node plugin leaves a `MountLost` Event on its mount pod
 With the StorageClass parameter `remountOnRecover: "true"` it binds the mount into
 the pods again once dfuse is back; a container sees that only with
 `mountPropagation: HostToContainer` on its volumeMount, and files it held open stay
-lost. These need a daos-csi image with mount pod stage 2.
+lost. It does not rebind when the rebound mount would reach both read-only and
+writable pods; it leaves a `RemountRefused` Event instead. These need daos-csi
+v0.3.2 or later.
 
 **Rolling back below v0.3.1 with external pools.** An operator older than v0.3.1
 does not know `spec.external` and treats every `DaosPool` as its own: it takes
