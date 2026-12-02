@@ -128,7 +128,10 @@ volume's dfuse dies, the node plugin leaves a `MountLost` Event on its mount pod
 With the StorageClass parameter `remountOnRecover: "true"` it binds the mount into
 the pods again once dfuse is back; a container sees that only with
 `mountPropagation: HostToContainer` on its volumeMount, and files it held open stay
-lost. It does not rebind when the rebound mount would reach both read-only and
+lost. `csi.mountPropagationWebhook.enabled` (off by default) has the operator add
+`HostToContainer` to the volumeMounts of those volumes when a pod is created; a mount
+that already sets `mountPropagation` keeps it, and a pod annotated
+`daos.gluesys.com/mount-propagation: "off"` is left alone. It does not rebind when the rebound mount would reach both read-only and
 writable pods; it leaves a `RemountRefused` Event instead. These need daos-csi
 v0.3.2 or later.
 
@@ -138,6 +141,27 @@ Node and using hostPath, they would otherwise keep the cluster autoscaler from e
 scaling down a node with a DAOS volume; the mount follows the pods that use it, and
 the preStop wait keeps it until they are gone. The autoscaler caps each pod's grace
 at `--max-graceful-termination-sec` (600s by default), so keep `drainWait` under 9m30s.
+
+Each volume on a node is one more mount pod there. The pod is pinned to the node, so
+the scheduler does not check that it fits: past the node's `maxPods` (110 by default)
+or its allocatable memory (`csi.mountPod.memory`, 256Mi by default) kubelet does not
+admit it. Being `system-node-critical`, it first makes kubelet evict lower-priority
+pods on the node to free the room (an application with memory requests can be the
+one evicted); with nothing to evict the volume does not stage, and the stage error
+names the reason. Set
+`csi.maxVolumesPerNode` so that the scheduler places no more DAOS volumes on a node
+than it can hold: at most `maxPods` minus the other pods the node runs, the allocatable
+memory left divided by the mount pod memory, and the allocatable CPU left divided by
+100m (each mount pod requests that too). A result of 0 or less means no room; do not
+pass 0, which means no limit (daos-csi v0.3.4 or later).
+
+The node plugin, the mount pods and the operator's node pods run as
+`system-node-critical`. Some clusters (GKE among them) allow that class only in
+namespaces with a ResourceQuota that names it, and refuse those pods elsewhere with
+"insufficient quota to match these scopes". The chart creates such a quota in the
+release namespace (`criticalPodQuota.enabled`, default true), with no practical
+limit; where nothing restricts the class it has no effect. A DaosSystem in another
+namespace needs the same quota there.
 
 **Rolling back below v0.3.1 with external pools.** An operator older than v0.3.1
 does not know `spec.external` and treats every `DaosPool` as its own: it takes

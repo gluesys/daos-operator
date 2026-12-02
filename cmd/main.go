@@ -46,6 +46,7 @@ import (
 	"github.com/gluesys/daos-operator/internal/controller"
 	"github.com/gluesys/daos-operator/internal/dmg"
 	"github.com/gluesys/daos-operator/internal/interception"
+	"github.com/gluesys/daos-operator/internal/mountprop"
 	"github.com/gluesys/daos-operator/internal/webhookcert"
 	// +kubebuilder:scaffold:imports
 )
@@ -96,8 +97,11 @@ func main() {
 	flag.BoolVar(&icept.enabled, "interception", false,
 		"Serve the pod mutating webhook that preloads the DAOS interception library "+
 			"(doc/plans/2026-11-19-client-interception.md). Needs --interception-system and the chart's webhook objects.")
+	flag.BoolVar(&icept.mountPropagation, "mount-propagation", false,
+		"Serve the pod mutating webhook that gives containers mountPropagation HostToContainer on DAOS volumes "+
+			"with StorageClass remountOnRecover (daos-csi ADR-csi-002). Needs the chart's webhook objects.")
 	flag.StringVar(&icept.system, "interception-system", "", "DaosSystem whose CSI driver the webhook serves.")
-	flag.StringVar(&icept.driver, "interception-csi-driver", "daos.csi.gluesys.com", "CSI driver name of DAOS volumes.")
+	flag.StringVar(&icept.driver, "interception-csi-driver", "daos.csi.gluesys.com", "CSI driver name of DAOS volumes (interception and mount propagation webhooks).")
 	flag.StringVar(&icept.ibvDrivers, "interception-ibv-drivers", interception.DefaultIBVDrivers,
 		"IBV_DRIVERS for injected containers (bundled rdma-core providers, without the -rdmav<N>.so suffix).")
 	flag.StringVar(&icept.rdmaResources, "interception-rdma-resources", "",
@@ -151,14 +155,15 @@ func main() {
 	// uncached: the cert re-check reads one Secret and one webhook configuration,
 	// and RBAC grants get/update, not the list/watch an informer would need
 	var certClient client.Client
-	if icept.enabled {
-		if icept.system == "" {
-			setupLog.Error(nil, "--interception needs --interception-system")
-			os.Exit(1)
-		}
+	serveWebhooks := icept.enabled || icept.mountPropagation
+	if icept.enabled && icept.system == "" {
+		setupLog.Error(nil, "--interception needs --interception-system")
+		os.Exit(1)
+	}
+	if serveWebhooks {
 		ns := os.Getenv("POD_NAMESPACE")
 		if ns == "" {
-			setupLog.Error(nil, "--interception needs POD_NAMESPACE (downward API)")
+			setupLog.Error(nil, "the pod webhooks need POD_NAMESPACE (downward API)")
 			os.Exit(1)
 		}
 		if webhookServerOptions.CertDir == "" {
@@ -324,6 +329,15 @@ func main() {
 			DriverName: icept.driver,
 			SystemName: icept.system,
 		}})
+	}
+	if icept.mountPropagation {
+		mgr.GetWebhookServer().Register(mountprop.Path, &webhook.Admission{Handler: &mountprop.Handler{
+			Reader:     mgr.GetAPIReader(),
+			Decoder:    admission.NewDecoder(mgr.GetScheme()),
+			DriverName: icept.driver,
+		}})
+	}
+	if serveWebhooks {
 		// renew and re-assert caBundle (a chart upgrade may recreate the configuration)
 		// every replica serves the webhook, so every replica re-checks (not only the leader)
 		if err := mgr.Add(everyReplica(func(ctx context.Context) error {
@@ -350,7 +364,7 @@ func main() {
 		os.Exit(1)
 	}
 	readyz := healthz.Ping
-	if icept.enabled {
+	if serveWebhooks {
 		readyz = mgr.GetWebhookServer().StartedChecker()
 	}
 	if err := mgr.AddReadyzCheck("readyz", readyz); err != nil {
@@ -366,7 +380,7 @@ func main() {
 }
 
 type interceptionFlags struct {
-	enabled                                   bool
+	enabled, mountPropagation                 bool
 	system, driver, ibvDrivers, rdmaResources string
 	service, secret, config                   string
 	defaultPodSecurity                        string

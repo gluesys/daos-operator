@@ -188,3 +188,4 @@ rules:
   - storageclasses
   verbs:
   - get
+  - list

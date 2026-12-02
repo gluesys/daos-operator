@@ -302,6 +302,26 @@
             }
           }
         },
+        "maxVolumesPerNode": {
+          "type": "integer",
+          "description": "most DAOS volumes the scheduler places on one node (CSI max_volumes_per_node; 0 = no limit). With mountMode pod every volume on a node is one more mount pod there, pinned to the node without the scheduler: past the node's maxPods (kubelet default 110) or its allocatable memory (256Mi per mount pod by default) kubelet evicts lower-priority pods on the node to admit it (it is system-node-critical), and with none to evict the volume does not stage. Size it as the least of maxPods minus the other pods a node runs, the allocatable memory left / mountPod.memory and the allocatable CPU left / 100m (each mount pod requests that much CPU). A changed value reaches the scheduler when the node plugin restarts. Needs daos-csi v0.3.4 or later."
+        },
+        "mountPropagationWebhook": {
+          "type": "object",
+          "additionalProperties": true,
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "timeoutSeconds": {
+              "type": "integer"
+            },
+            "excludeNamespaces": {
+              "type": "array"
+            }
+          },
+          "description": "Webhook that gives application containers mountPropagation HostToContainer on DAOS volumes whose StorageClass sets remountOnRecover: \"true\" (daos-csi ADR-csi-002 §4). After a dfuse restart the node plugin binds the volume again at the pod's path, and only a container mount with HostToContainer sees that; without it the path stays dead until the pod is recreated. Files held open stay lost either way. Mounts that set mountPropagation keep it, and a pod annotated daos.gluesys.com/mount-propagation: \"off\" is left alone. Off by default: it is called on every pod creation outside excludeNamespaces (failurePolicy Ignore, so a stopped operator only delays pod creation by up to timeoutSeconds, it never blocks it)."
+        },
         "nodeUpdateStrategy": {
           "type": "object",
           "additionalProperties": true,
@@ -456,6 +476,22 @@
         }
       },
       "description": "Interception library injection (doc/plans/2026-11-19-client-interception.md). A mutating webhook preloads libioil or libpil4dfs into pods that mount a csi DAOS volume and ask for it with the pod annotation daos.gluesys.com/interception: ioil | pil4dfs | pil4dfs-compat | off (or the same label on their namespace as a default), so their I/O bypasses dfuse. Client images without /opt/daos-il/PATCHES (before daos-images !12) carry an unpatched pil4dfs that breaks shell redirections and makes files created after fork() share one object: use pil4dfs-compat (slower open/create) or ioil with those. User guide: doc/interception.md. Only pods that can be DAOS clients themselves get it: the agent's network side (hostNetwork for RDMA) and, for RDMA, a device (privileged, a /dev/infiniband hostPath, or a resource in rdmaResources). Two init containers copy the bundle from the daos-client image and test-load it in the application's own image; an image that cannot load it (glibc < 2.34, musl) runs on dfuse as before. The operator keeps the webhook's certificate itself (no cert-manager). Needs csi.enabled and a daos-client image with /opt/daos-il (daos-images !11 or later)."
+    },
+    "criticalPodQuota": {
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "priorityClasses": {
+          "type": "array"
+        },
+        "pods": {
+          "type": "string"
+        }
+      },
+      "description": "The CSI node plugin, its mount pods, hostMounts and the operator's agent, server and hostprep pods run as system-node-critical. A cluster may allow the critical priority classes only in namespaces with a ResourceQuota that names them (an AdmissionConfiguration limitedResources entry for pods, as on GKE); without one their creation is refused (\"insufficient quota to match these scopes\"). This quota names them with no practical limit in the release namespace, which with csi.enabled is also the DaosSystem's namespace. A DaosSystem in another namespace (which the operator creates when it is missing) needs the same quota there. Where nothing limits the classes it changes nothing."
     },
     "pools": {
       "type": "array",

@@ -39,6 +39,12 @@
 {{- if and (eq $mm "pod") $keepNodes (regexMatch "^v?[0-9]+\\.[0-9]+\\.[0-9]+(-[0-9A-Za-z.-]+)?(\\+[0-9A-Za-z.-]+)?$" $csiTag) (semverCompare "<0.3.3-0" (trimPrefix "v" $csiTag)) }}
 {{- fail (printf "csi.mountPod.safeToEvict=false needs a daos-csi image with --mount-safe-to-evict (v0.3.3 or later); %s does not have it (its mount pods carry no autoscaler annotation anyway): use a later csi.image.tag, or leave safeToEvict true" $csiTag) }}
 {{- end }}
+{{- /* --max-volumes-per-node came after v0.3.3: passed only when set */}}
+{{- $maxVols := int (.Values.csi.maxVolumesPerNode | default 0) }}
+{{- if lt $maxVols 0 }}{{ fail "csi.maxVolumesPerNode must not be negative" }}{{ end }}
+{{- if and (gt $maxVols 0) (regexMatch "^v?[0-9]+\\.[0-9]+\\.[0-9]+(-[0-9A-Za-z.-]+)?(\\+[0-9A-Za-z.-]+)?$" $csiTag) (semverCompare "<0.3.4-0" (trimPrefix "v" $csiTag)) }}
+{{- fail (printf "csi.maxVolumesPerNode needs a daos-csi image with --max-volumes-per-node (v0.3.4 or later); %s does not have it: use a later csi.image.tag, or leave it 0" $csiTag) }}
+{{- end }}
 {{- $img := printf "%s:%s" .Values.csi.image.repository (include "daos-operator.tag" (list .Values.csi.image.tag .Chart.AppVersion "csi.image.tag")) }}
 # exastor/daos-csi (deploy/ mirrored as templates). One CSI deployment per DaosSystem:
 # the node DaemonSet's daos_agent sidecar reads <system>-agent, so csi.system must
@@ -348,6 +354,7 @@ spec:
             {{- $dfuse := .Values.csi.dfuseArgs | default list }}
             {{- if .Values.csi.multiUser }}{{ $dfuse = prepend $dfuse "--multi-user" | uniq }}{{ end }}
             {{- with $dfuse }}, {{ printf "--dfuse-args=%s" (join "," .) | quote }}{{ end }}
+            {{- if gt $maxVols 0 }}, "--max-volumes-per-node={{ $maxVols }}"{{ end }}
             {{- if eq $mm "pod" }}, "--mount-mode=pod", "--mount-namespace={{ $ns }}", {{ printf "--mount-image=%s" ($mp.image | default .Values.system.spec.images.client) | quote }}, {{ printf "--mount-agent-dir=%s" $agentDir | quote }}, {{ printf "--mount-priority-class=%s" ($mp.priorityClassName | default "system-node-critical") | quote }}
             {{- with $mp.memory }}, {{ printf "--mount-memory=%s" . | quote }}{{ end }}
             {{- with $mp.drainWait }}, {{ printf "--mount-drain-wait=%s" . | quote }}{{ end }}

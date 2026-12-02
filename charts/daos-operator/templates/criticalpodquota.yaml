@@ -1,0 +1,25 @@
+{{- /* SPDX-License-Identifier: Apache-2.0 */ -}}
+{{- /* Copyright 2026 Gluesys Co., Ltd. */ -}}
+{{- /* on unless set false: a release upgraded with --reuse-values has no criticalPodQuota map */}}
+{{- $q := .Values.criticalPodQuota | default dict }}
+{{- if or (not (hasKey $q "enabled")) $q.enabled }}
+# Lets the system-node-critical pods of this chart and the operator be created where the cluster
+# limits critical priority classes to namespaces with a matching quota (daos-csi ADR-csi-002 open
+# question 4). No effect elsewhere.
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: {{ include "daos-operator.fullname" . }}-critical-pods
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "daos-operator.labels" . | nindent 4 }}
+spec:
+  hard:
+    pods: {{ $q.pods | default "1000000" | quote }}
+  scopeSelector:
+    matchExpressions:
+      - scopeName: PriorityClass
+        operator: In
+        values:
+          {{- toYaml ($q.priorityClasses | default (list "system-node-critical" "system-cluster-critical")) | nindent 10 }}
+{{- end }}
