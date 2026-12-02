@@ -304,7 +304,7 @@
         },
         "maxVolumesPerNode": {
           "type": "integer",
-          "description": "most DAOS volumes the scheduler places on one node (CSI max_volumes_per_node; 0 = no limit). With mountMode pod every volume on a node is one more mount pod there, pinned to the node without the scheduler: past the node's maxPods (kubelet default 110) or its allocatable memory (256Mi per mount pod by default) kubelet rejects it and the volume does not stage. Size it as maxPods minus the other pods a node runs, and allocatable memory / mountPod.memory. A changed value reaches the scheduler when the node plugin restarts. Needs daos-csi v0.3.4 or later."
+          "description": "most DAOS volumes the scheduler places on one node (CSI max_volumes_per_node; 0 = no limit). With mountMode pod every volume on a node is one more mount pod there, pinned to the node without the scheduler: past the node's maxPods (kubelet default 110) or its allocatable memory (256Mi per mount pod by default) kubelet evicts lower-priority pods on the node to admit it (it is system-node-critical), and with none to evict the volume does not stage. Size it as the least of maxPods minus the other pods a node runs, the allocatable memory left / mountPod.memory and the allocatable CPU left / 100m (each mount pod requests that much CPU). A changed value reaches the scheduler when the node plugin restarts. Needs daos-csi v0.3.4 or later."
         },
         "mountPropagationWebhook": {
           "type": "object",

@@ -35,11 +35,13 @@ const (
 	// AnnotationInjected lists the volumes the webhook changed, for kubectl.
 	AnnotationInjected = "daos.gluesys.com/mount-propagation-injected"
 	// remountKey is the StorageClass parameter and volume context key of daos-csi.
-	remountKey = "remountOnRecover"
+	remountKey          = "remountOnRecover"
+	defaultClassKey     = "storageclass.kubernetes.io/is-default-class"
+	betaDefaultClassKey = "storageclass.beta.kubernetes.io/is-default-class"
 )
 
 // +kubebuilder:rbac:groups="",resources=persistentvolumeclaims;persistentvolumes,verbs=get
-// +kubebuilder:rbac:groups=storage.k8s.io,resources=storageclasses,verbs=get
+// +kubebuilder:rbac:groups=storage.k8s.io,resources=storageclasses,verbs=get;list
 
 // Handler never denies: every error path admits the pod unchanged (the webhook
 // configuration also uses failurePolicy Ignore). A pod without the propagation
@@ -73,8 +75,9 @@ func (h *Handler) Handle(ctx context.Context, req admission.Request) admission.R
 		for i := range cs {
 			for j := range cs[i].VolumeMounts {
 				m := &cs[i].VolumeMounts[j]
-				// an explicit choice (None, or Bidirectional on a privileged container) stays
-				if vols[m.Name] && m.MountPropagation == nil {
+				// an explicit choice (None, or Bidirectional on a privileged container) stays, and a
+				// recursively read-only mount takes no propagation (the API server refuses the pair)
+				if vols[m.Name] && m.MountPropagation == nil && !recursiveReadOnly(m) {
 					p := corev1.MountPropagationHostToContainer
 					m.MountPropagation = &p
 					changed[m.Name] = true
@@ -114,9 +117,7 @@ func (h *Handler) remountVolumes(ctx context.Context, ns string, pod *corev1.Pod
 		case v.PersistentVolumeClaim != nil:
 			on = h.claimRemounts(ctx, ns, v.PersistentVolumeClaim.ClaimName)
 		case v.Ephemeral != nil && v.Ephemeral.VolumeClaimTemplate != nil:
-			if sc := v.Ephemeral.VolumeClaimTemplate.Spec.StorageClassName; sc != nil {
-				on = h.classRemounts(ctx, *sc)
-			}
+			on = h.unboundRemounts(ctx, v.Ephemeral.VolumeClaimTemplate.Spec.StorageClassName)
 		}
 		if on {
 			out[v.Name] = true
@@ -142,7 +143,50 @@ func (h *Handler) claimRemounts(ctx context.Context, ns, name string) bool {
 			return false
 		}
 	}
-	return pvc.Spec.StorageClassName != nil && h.classRemounts(ctx, *pvc.Spec.StorageClassName)
+	return h.unboundRemounts(ctx, pvc.Spec.StorageClassName)
+}
+
+// unboundRemounts decides for a claim without a volume yet. No class name means
+// the cluster's default class (it is filled in when the claim is created, which
+// for a generic ephemeral volume is after this pod); "" means no class at all.
+func (h *Handler) unboundRemounts(ctx context.Context, class *string) bool {
+	if class == nil {
+		name, ok := h.defaultClass(ctx)
+		if !ok {
+			return false
+		}
+		class = &name
+	}
+	return *class != "" && h.classRemounts(ctx, *class)
+}
+
+// defaultClass is the class Kubernetes gives a claim without one: of the
+// classes marked default, the newest, then by name (as the DefaultStorageClass
+// admission plugin picks).
+func (h *Handler) defaultClass(ctx context.Context) (string, bool) {
+	var l storagev1.StorageClassList
+	if err := h.Reader.List(ctx, &l); err != nil {
+		return "", false
+	}
+	var best *storagev1.StorageClass
+	for i := range l.Items {
+		sc := &l.Items[i]
+		if sc.Annotations[defaultClassKey] != "true" && sc.Annotations[betaDefaultClassKey] != "true" {
+			continue
+		}
+		if best == nil || sc.CreationTimestamp.After(best.CreationTimestamp.Time) ||
+			(sc.CreationTimestamp.Equal(&best.CreationTimestamp) && sc.Name < best.Name) {
+			best = sc
+		}
+	}
+	if best == nil {
+		return "", false
+	}
+	return best.Name, true
+}
+
+func recursiveReadOnly(m *corev1.VolumeMount) bool {
+	return m.RecursiveReadOnly != nil && *m.RecursiveReadOnly != corev1.RecursiveReadOnlyDisabled
 }
 
 func (h *Handler) classRemounts(ctx context.Context, name string) bool {

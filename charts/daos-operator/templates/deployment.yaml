@@ -1,4 +1,6 @@
-{{- $webhooks := or .Values.interception.enabled .Values.csi.mountPropagationWebhook.enabled }}
+{{- /* default dict: a release upgraded with --reuse-values has no map for options added since */}}
+{{- $mpwOn := (.Values.csi.mountPropagationWebhook | default dict).enabled }}
+{{- $webhooks := or .Values.interception.enabled $mpwOn }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -54,7 +56,7 @@ spec:
             - --interception-rdma-resources={{ join "," .Values.interception.rdmaResources }}
             - --interception-default-pod-security={{ .Values.interception.defaultPodSecurity }}
             {{- end }}
-            {{- if .Values.csi.mountPropagationWebhook.enabled }}
+            {{- if $mpwOn }}
             - --mount-propagation
             {{- end }}
             {{- if $webhooks }}

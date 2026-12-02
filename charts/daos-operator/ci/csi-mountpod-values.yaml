@@ -31,7 +31,6 @@ csi:
   mountMode: pod
   image: {tag: mount-pod}         # a daos-csi with --mount-mode (the appVersion default has none)
   mountPod: {priorityClassName: system-node-critical}
-  maxVolumesPerNode: 60          # CSI max_volumes_per_node (tag mount-pod is not a SemVer: no version guard)
   mountPropagationWebhook: {enabled: true}   # HostToContainer on remountOnRecover volumes
   nodeUpdateStrategy: {type: OnDelete}
   controllerNodeSelector: {daos.gluesys.com/role: storage}

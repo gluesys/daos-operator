@@ -144,11 +144,16 @@ at `--max-graceful-termination-sec` (600s by default), so keep `drainWait` under
 
 Each volume on a node is one more mount pod there. The pod is pinned to the node, so
 the scheduler does not check that it fits: past the node's `maxPods` (110 by default)
-or its allocatable memory (`csi.mountPod.memory`, 256Mi by default) kubelet rejects
-it, and the volume does not stage (the stage error names the reason). Set
+or its allocatable memory (`csi.mountPod.memory`, 256Mi by default) kubelet does not
+admit it. Being `system-node-critical`, it first makes kubelet evict lower-priority
+pods on the node to free the room (an application with memory requests can be the
+one evicted); with nothing to evict the volume does not stage, and the stage error
+names the reason. Set
 `csi.maxVolumesPerNode` so that the scheduler places no more DAOS volumes on a node
-than it can hold: at most `maxPods` minus the other pods the node runs, and at most
-the allocatable memory left divided by the mount pod memory (daos-csi v0.3.4 or later).
+than it can hold: at most `maxPods` minus the other pods the node runs, the allocatable
+memory left divided by the mount pod memory, and the allocatable CPU left divided by
+100m (each mount pod requests that too). A result of 0 or less means no room; do not
+pass 0, which means no limit (daos-csi v0.3.4 or later).
 
 The node plugin, the mount pods and the operator's node pods run as
 `system-node-critical`. Some clusters (GKE among them) allow that class only in

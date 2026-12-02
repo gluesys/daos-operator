@@ -191,4 +191,5 @@ rules:
   - storageclasses
   verbs:
   - get
+  - list
 {{- end }}

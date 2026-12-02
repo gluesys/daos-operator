@@ -176,6 +176,52 @@ print("ok" if ok else "bad: " + args)' 2>&1)
         if [ "$got" = "$want" ]; then echo "ok    csi safeToEvict ${args#$out/} -> ${want:-no flag}"
         else echo "FAIL  csi safeToEvict ${args#$out/}: '$got', want '${want:-no flag}'"; fail=1; fi
     done
+    # csi.maxVolumesPerNode passes --max-volumes-per-node (daos-csi v0.3.4+, ADR-csi-002 open
+    # question 5): refused when the image's whole-SemVer tag predates it, trusted otherwise, nothing
+    # passed for 0, a negative value refused
+    maxvols() { local dir=$1; shift; res=$(helm template daos-operator "$dir" -n daos-system -f "$chart/ci/csi-mountpod-values.yaml" "$@" 2>&1) && rc=0 || rc=$?
+        if [ $rc -ne 0 ] && grep -q "needs a daos-csi image with --max-volumes-per-node" <<<"$res"; then echo refused
+        elif [ $rc -ne 0 ] && grep -q "maxVolumesPerNode must not be negative" <<<"$res"; then echo negative
+        elif [ $rc -ne 0 ]; then echo "failed: $(tail -1 <<<"$res")"
+        else grep -o -e '--max-volumes-per-node=[^"]*' <<<"$res" | head -1 || true; fi; }
+    for case in "$ste_chart --set csi.image.tag= --set csi.maxVolumesPerNode=40|refused" \
+                "$ste_chart --set csi.image.tag=v0.3.4 --set csi.maxVolumesPerNode=40|--max-volumes-per-node=40" \
+                "$ste_chart --set csi.image.tag=open46-8a5903d --set csi.maxVolumesPerNode=40|--max-volumes-per-node=40" \
+                "$ste_chart --set csi.image.tag= --set csi.maxVolumesPerNode=0|" \
+                "$ste_chart --set csi.maxVolumesPerNode=-1|negative"; do
+        args="${case%%|*}"; want="${case#*|}"; got=$(maxvols $args)
+        if [ "$got" = "$want" ]; then echo "ok    csi maxVolumesPerNode ${args#$out/} -> ${want:-no flag}"
+        else echo "FAIL  csi maxVolumesPerNode ${args#$out/}: '$got', want '${want:-no flag}'"; fail=1; fi
+    done
+    # criticalPodQuota (ADR-csi-002 open question 4): a PriorityClass-scoped quota in the release
+    # namespace by default, none when off
+    q=$(helm template daos-operator "$chart" -n daos-system -f "$chart/ci/csi-mountpod-values.yaml" | grep -c -e '^kind: ResourceQuota' -e 'scopeName: PriorityClass' || true)
+    q0=$(helm template daos-operator "$chart" -n daos-system -f "$chart/ci/csi-mountpod-values.yaml" --set criticalPodQuota.enabled=false | grep -c '^kind: ResourceQuota' || true)
+    if [ "$q" = 2 ] && [ "$q0" = 0 ]; then echo "ok    criticalPodQuota on by default, off when disabled"
+    else echo "FAIL  criticalPodQuota: on=$q (want 2 lines) off=$q0 (want 0)"; fail=1; fi
+    # mount propagation webhook (open question 6): its own entry in the shared configuration, the
+    # webhook server without interception, refused without csi
+    mp=$(helm template daos-operator "$chart" -n daos-system -f "$chart/ci/csi-mountpod-values.yaml" --set interception.enabled=false)
+    if grep -q 'path: /mutate-daos-mount-propagation' <<<"$mp" && grep -q -e '- --mount-propagation$' <<<"$mp" \
+        && ! grep -q 'name: interception.daos.gluesys.com' <<<"$mp" && grep -q 'containerPort: 9443' <<<"$mp"; then
+        echo "ok    mountPropagationWebhook alone: its entry, the flag and the webhook port"
+    else echo "FAIL  mountPropagationWebhook alone did not render its entry, flag and port"; fail=1; fi
+    # an upgrade with --reuse-values keeps old values without these maps: still renders, quota on,
+    # no mount propagation webhook, interception as configured
+    for icp in false true; do
+        res=$(helm template daos-operator "$chart" -n daos-system -f "$chart/ci/csi-mountpod-values.yaml" \
+            --set csi.mountPropagationWebhook=null --set criticalPodQuota=null --set interception.enabled=$icp 2>&1) && rc=0 || rc=$?
+        wh=$(grep -c -e 'name: interception.daos.gluesys.com' -e 'name: mount-propagation.daos.gluesys.com' <<<"$res" || true)
+        want_wh=0; [ $icp = true ] && want_wh=1
+        if [ $rc -eq 0 ] && [ "$wh" = "$want_wh" ] && ! grep -q -e '- --mount-propagation$' <<<"$res" \
+            && grep -q 'pods: "1000000"' <<<"$res" && grep -q 'system-cluster-critical' <<<"$res"; then
+            echo "ok    values without the new maps (interception $icp): quota on, webhooks $want_wh"
+        else echo "FAIL  values without the new maps (interception $icp): rc=$rc webhooks=$wh: $(tail -1 <<<"$res")"; fail=1; fi
+    done
+    refusal=$(helm template daos-operator "$chart" -n daos-system --set csi.mountPropagationWebhook.enabled=true 2>&1 || true)
+    if grep -q "mountPropagationWebhook.enabled needs csi.enabled" <<<"$refusal"; then
+        echo "ok    mountPropagationWebhook without csi refused"
+    else echo "FAIL  mountPropagationWebhook without csi was not refused"; fail=1; fi
     # the pods rule of the node plugin's mount Role (documents split on ---)
     if helm template daos-operator "$chart" -n daos-system -f "$chart/ci/csi-mountpod-values.yaml" \
         | awk '/^---/{r=0} /^kind: Role$/{k=1} /^  name: daos-csi-node-mount$/{if(k)r=1} /^kind:/{if($2!="Role")k=0} r' \

@@ -1,6 +1,7 @@
 {{- /* SPDX-License-Identifier: Apache-2.0 */ -}}
 {{- /* Copyright 2026 Gluesys Co., Ltd. */ -}}
-{{- $mpw := .Values.csi.mountPropagationWebhook }}
+{{- /* default dict: a release upgraded with --reuse-values has no map for options added since */}}
+{{- $mpw := .Values.csi.mountPropagationWebhook | default dict }}
 {{- if or .Values.interception.enabled $mpw.enabled }}
 {{- if and .Values.interception.enabled (not .Values.csi.enabled) }}{{ fail "interception.enabled needs csi.enabled: it injects into pods that mount the chart's DAOS CSI volumes" }}{{ end }}
 {{- if and $mpw.enabled (not .Values.csi.enabled) }}{{ fail "csi.mountPropagationWebhook.enabled needs csi.enabled: it changes pods that mount the chart's DAOS CSI volumes" }}{{ end }}
@@ -69,7 +70,7 @@ webhooks:
     # a pod without the propagation still works; it only keeps a dead path after a dfuse restart
     failurePolicy: Ignore
     reinvocationPolicy: Never
-    timeoutSeconds: {{ $mpw.timeoutSeconds }}
+    timeoutSeconds: {{ $mpw.timeoutSeconds | default 5 }}
     clientConfig:
       service:
         name: {{ include "daos-operator.fullname" . }}-webhook
@@ -89,7 +90,7 @@ webhooks:
           values:
             - {{ .Release.Namespace }}
             - kube-system
-            {{- range $mpw.excludeNamespaces }}
+            {{- range ($mpw.excludeNamespaces | default list) }}
             - {{ . }}
             {{- end }}
   {{- end }}

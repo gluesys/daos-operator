@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"testing"
+	"time"
 
 	jsonpatch "github.com/evanphx/json-patch/v5"
 	admissionv1 "k8s.io/api/admission/v1"
@@ -16,6 +17,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
 	"k8s.io/utils/ptr"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
 )
@@ -168,5 +170,66 @@ func TestNoDaosVolumeNoPatch(t *testing.T) {
 		Spec: corev1.PodSpec{Containers: []corev1.Container{{Name: "app"}}}}
 	if _, resp := admit(t, handler(t), p); len(resp.Patches) != 0 {
 		t.Fatalf("no patch expected: %+v", resp.Patches)
+	}
+}
+
+func TestRecursiveReadOnlyMountIsLeftAlone(t *testing.T) {
+	for _, rro := range []corev1.RecursiveReadOnlyMode{corev1.RecursiveReadOnlyEnabled, corev1.RecursiveReadOnlyIfPossible} {
+		p := podWith("bound-on")
+		p.Spec.InitContainers = nil
+		p.Spec.Containers[0].VolumeMounts[0].ReadOnly = true
+		p.Spec.Containers[0].VolumeMounts[0].RecursiveReadOnly = ptr.To(rro)
+		got, resp := admit(t, handler(t), p)
+		m := got.Spec.Containers[0].VolumeMounts[0]
+		if len(resp.Patches) != 0 || m.MountPropagation != nil || m.RecursiveReadOnly == nil || *m.RecursiveReadOnly != rro {
+			t.Fatalf("recursiveReadOnly %s: the API server refuses it with a propagation; got %+v", rro, m)
+		}
+	}
+}
+
+// A generic ephemeral volume without a class gets the default class when its
+// claim is created, after the pod; "" means no class.
+func TestEphemeralVolumeOnTheDefaultClass(t *testing.T) {
+	eph := func(class *string) *corev1.Pod {
+		p := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Namespace: "app", Name: "w"}}
+		p.Spec.Volumes = []corev1.Volume{{Name: "eph", VolumeSource: corev1.VolumeSource{Ephemeral: &corev1.EphemeralVolumeSource{
+			VolumeClaimTemplate: &corev1.PersistentVolumeClaimTemplate{Spec: corev1.PersistentVolumeClaimSpec{StorageClassName: class}}}}}}
+		p.Spec.Containers = []corev1.Container{{Name: "app", VolumeMounts: []corev1.VolumeMount{{Name: "eph", MountPath: "/a"}}}}
+		return p
+	}
+	def := func(h *Handler, name string, at time.Time) {
+		sc := &storagev1.StorageClass{}
+		if err := h.Reader.Get(context.Background(), client.ObjectKey{Name: name}, sc); err != nil {
+			t.Fatal(err)
+		}
+		sc.Annotations = map[string]string{defaultClassKey: "true"}
+		sc.CreationTimestamp = metav1.NewTime(at)
+		if err := h.Reader.(client.Client).Update(context.Background(), sc); err != nil {
+			t.Fatal(err)
+		}
+	}
+	now := time.Now()
+	for _, c := range []struct {
+		name     string
+		defaults map[string]time.Time
+		class    *string
+		want     string
+	}{
+		{"no default class", nil, nil, ""},
+		{"DAOS remount default", map[string]time.Time{"daos-remount": now}, nil, "HostToContainer"},
+		{"explicit empty class", map[string]time.Time{"daos-remount": now}, ptr.To(""), ""},
+		{"other driver default", map[string]time.Time{"other-remount": now}, nil, ""},
+		{"newest default wins", map[string]time.Time{"daos-remount": now.Add(-time.Hour), "daos": now}, nil, ""},
+		// by name alone "daos" would win: only the timestamp picks daos-remount
+		{"newest default wins over the name", map[string]time.Time{"daos-remount": now, "daos": now.Add(-time.Hour)}, nil, "HostToContainer"},
+	} {
+		h := handler(t)
+		for n, at := range c.defaults {
+			def(h, n, at)
+		}
+		got, _ := admit(t, h, eph(c.class))
+		if p := propagation(got.Spec.Containers[0], "eph"); p != c.want {
+			t.Errorf("%s: propagation %q, want %q", c.name, p, c.want)
+		}
 	}
 }
