@@ -431,17 +431,54 @@ type Envelope struct {
 
 // Parse extracts the JSON envelope from dmg/daos output. Pod logs merge stdout
 // and stderr, so client-library log lines may precede the JSON and the tool's
-// own "ERROR: dmg: ..." line may follow it; only the first JSON value counts.
+// own "ERROR: dmg: ..." line may follow it; only the first envelope counts. A
+// log line may itself carry a brace (or a JSON object of its own), so each
+// brace is tried in turn and only an object with a "status" key is taken.
 func Parse(out string) (*Envelope, error) {
-	i := strings.Index(out, "{")
-	if i < 0 {
+	e, _, err := nextEnvelope(out)
+	if err != nil {
+		return nil, err
+	}
+	if e == nil {
 		return nil, fmt.Errorf("no JSON in dmg output: %q", strings.TrimSpace(firstLine(out)))
 	}
-	var e Envelope
-	if err := json.NewDecoder(strings.NewReader(out[i:])).Decode(&e); err != nil {
-		return nil, fmt.Errorf("dmg output is not JSON: %w", err)
+	return e, nil
+}
+
+// nextEnvelope finds the first envelope in s and returns it with the rest of s
+// after it, or nil when there is none. A brace that starts no envelope is skipped;
+// err is the decode error of the first one that looked like JSON but was not, for
+// output that holds no envelope at all.
+func nextEnvelope(s string) (*Envelope, string, error) {
+	var firstErr error
+	for rest := s; ; {
+		i := strings.Index(rest, "{")
+		if i < 0 {
+			if firstErr != nil {
+				return nil, "", fmt.Errorf("dmg output is not JSON: %w", firstErr)
+			}
+			return nil, "", nil
+		}
+		dec := json.NewDecoder(strings.NewReader(rest[i:]))
+		var raw map[string]json.RawMessage
+		if err := dec.Decode(&raw); err != nil {
+			if firstErr == nil {
+				firstErr = err
+			}
+			rest = rest[i+1:]
+			continue
+		}
+		if _, ok := raw["status"]; !ok {
+			rest = rest[i+1:] // a JSON object of some other kind (a structured log line)
+			continue
+		}
+		var e Envelope
+		if err := json.Unmarshal([]byte(rest[i:i+int(dec.InputOffset())]), &e); err != nil {
+			rest = rest[i+1:]
+			continue
+		}
+		return &e, rest[i+int(dec.InputOffset()):], nil
 	}
-	return &e, nil
 }
 
 // dmgLine renders one `dmg -j ...` shell command.
@@ -468,18 +505,15 @@ func dmgLine(args []string) string {
 func ParseAll(out string) ([]*Envelope, error) {
 	var envs []*Envelope
 	for rest := out; ; {
-		i := strings.Index(rest, "{")
-		if i < 0 {
+		e, after, err := nextEnvelope(rest)
+		if e == nil {
+			if len(envs) == 0 && err != nil {
+				return nil, err
+			}
 			break
 		}
-		dec := json.NewDecoder(strings.NewReader(rest[i:]))
-		var e Envelope
-		if err := dec.Decode(&e); err != nil {
-			rest = rest[i+1:] // a brace that starts no envelope (a log line)
-			continue
-		}
-		envs = append(envs, &e)
-		rest = rest[i+int(dec.InputOffset()):]
+		envs = append(envs, e)
+		rest = after
 	}
 	if len(envs) == 0 {
 		return nil, fmt.Errorf("no JSON in dmg output: %q", strings.TrimSpace(firstLine(out)))

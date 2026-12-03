@@ -17,7 +17,10 @@ limitations under the License.
 
 package dmg
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 // captured on daos_ci (DAOS 2.8.0, 2026-09-14): dmg -j system query -v
 const queryOK = `{
@@ -291,5 +294,32 @@ func TestPoolProp(t *testing.T) {
 	e, _ = Parse(`{"response": null, "error": "unable to find pool service", "status": -1025}`)
 	if _, _, err := PoolProp(e, "reintegration"); err == nil {
 		t.Error("null response must be an error")
+	}
+}
+
+// A log line ahead of the envelope may carry a brace of its own: "{E..." from a
+// formatted Go value, or a whole structured log object. Neither is the answer.
+func TestParseSkipsBracesInLogLines(t *testing.T) {
+	envelope := `{"response": null, "error": "failed to create container: DER_INVAL(-1003): Invalid parameters", "status": -1003}`
+	for name, out := range map[string]string{
+		"unbalanced brace": "2026/12/03 12:01:35 client ERR fabric {Ep: verbs} not ready\n" + envelope + "\nERROR: daos: failed\n",
+		"json log object":  `{"level":"warn","msg":"retrying"}` + "\n" + envelope + "\n",
+		"both":             "WARN {E\n" + `{"msg":"x"}` + "\n" + envelope,
+	} {
+		e, err := Parse(out)
+		if err != nil || e.Status != -1003 || e.Error == nil {
+			t.Errorf("%s: %+v err=%v", name, e, err)
+		}
+		envs, err := ParseAll(out)
+		if err != nil || len(envs) != 1 || envs[0].Status != -1003 {
+			t.Errorf("%s: ParseAll %d envelopes err=%v", name, len(envs), err)
+		}
+	}
+	// a structured log object alone is no answer, not a success with status 0
+	if e, err := Parse(`{"level":"info","msg":"starting"}`); err == nil {
+		t.Errorf("a log object read as an envelope: %+v", e)
+	}
+	if _, err := Parse("ERROR {E: broken"); err == nil || !strings.Contains(err.Error(), "not JSON") {
+		t.Errorf("broken JSON alone: %v", err)
 	}
 }
