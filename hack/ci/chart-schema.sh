@@ -193,16 +193,34 @@ print("ok" if ok else "bad: " + args)' 2>&1)
         if [ "$got" = "$want" ]; then echo "ok    csi maxVolumesPerNode ${args#$out/} -> ${want:-no flag}"
         else echo "FAIL  csi maxVolumesPerNode ${args#$out/}: '$got', want '${want:-no flag}'"; fail=1; fi
     done
-    # csi TLS: the node plugin's agent and the controller's daos client get <system>-certs whenever
-    # this release's own system runs with TLS (allowInsecure false), whatever csi.tls says; for a
-    # system made elsewhere (csi.system) only csi.tls turns them on
-    certs() { helm template daos-operator "$chart" -n daos-system -f "$chart/ci/csi-values.yaml" "$@" 2>&1 | grep -c 'name: certs-' || true; }
-    for case in "--set system.spec.allowInsecure=true|0" \
-                "--set system.spec.allowInsecure=false|4" \
-                "--set system.spec.allowInsecure=false --set csi.tls=false|4" \
-                "--set system.spec.allowInsecure=true --set csi.tls=true|4" \
-                "--set system.spec.allowInsecure=false --set csi.system=other|0" \
-                "--set system.spec.allowInsecure=false --set csi.system=other --set csi.tls=true|4"; do
+    # csi TLS: the node plugin's agent sidecar (agent set) and its daos-csi container (admin set)
+    # get <system>-certs whenever this release's own system runs with TLS (allowInsecure false),
+    # whatever csi.tls says; for a system made elsewhere (csi.system) only csi.tls turns them on.
+    # The controller only writes DaosContainer resources and never talks to DAOS: no certificates.
+    # Prints "<node mounts>/<node volumes> controller=<mounts+volumes>".
+    certs() { helm template daos-operator "$chart" -n daos-system -f "$chart/ci/csi-values.yaml" "$@" 2>&1 | python3 -c '
+import sys, yaml
+node = ctrl = "?"
+for d in yaml.safe_load_all(sys.stdin):
+    if not d or d.get("kind") not in ("DaemonSet", "Deployment"):
+        continue
+    s = d["spec"]["template"]["spec"]
+    vols = sorted(v["name"] for v in s.get("volumes", []) if v["name"].startswith("certs-") and v.get("secret"))
+    mounts = sorted(c["name"] + ":" + m["name"] for c in s.get("initContainers", []) + s["containers"]
+                    for m in c.get("volumeMounts", []) if m["name"].startswith("certs-"))
+    if d["metadata"]["name"] == "daos-csi-node":
+        node = "%s/%s" % (",".join(mounts) or "-", ",".join(vols) or "-")
+    elif d["metadata"]["name"] == "daos-csi-controller":
+        ctrl = str(len(mounts) + len(vols))
+print("%s controller=%s" % (node, ctrl))'; }
+    on="agent:certs-agent,daos-csi:certs-admin/certs-admin,certs-agent controller=0"
+    off="-/- controller=0"
+    for case in "--set system.spec.allowInsecure=true|$off" \
+                "--set system.spec.allowInsecure=false|$on" \
+                "--set system.spec.allowInsecure=false --set csi.tls=false|$on" \
+                "--set system.spec.allowInsecure=true --set csi.tls=true|$on" \
+                "--set system.spec.allowInsecure=false --set csi.system=other|$off" \
+                "--set system.spec.allowInsecure=false --set csi.system=other --set csi.tls=true|$on"; do
         args="${case%%|*}"; want="${case#*|}"; got=$(certs $args)
         if [ "$got" = "$want" ]; then echo "ok    csi certs $args -> $want"
         else echo "FAIL  csi certs $args: $got, want $want"; fail=1; fi

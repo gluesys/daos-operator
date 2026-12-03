@@ -230,7 +230,7 @@
         },
         "tls": {
           "type": "boolean",
-          "description": "mount <system>-certs (agent set for the sidecar, admin set for the daos client). Always on when this release creates the system with allowInsecure false (its agents need the certificates); set true for a TLS system made elsewhere (csi.system)"
+          "description": "mount <system>-certs into the node plugin (agent set for its agent sidecar, admin set for its daos-csi container; the controller never talks to DAOS and gets none). Always on when this release creates the system with allowInsecure false (its agents need the certificates); set true for a TLS system made elsewhere (csi.system)"
         },
         "sidecars": {
           "type": "object",
