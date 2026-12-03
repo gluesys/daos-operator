@@ -326,6 +326,7 @@ type ClientSpec struct {
 	FabricSubnet string `json:"fabricSubnet,omitempty"`
 	// FabricDomain is D_DOMAIN for the pinned address. Unset: the interface for a
 	// tcp provider, its RDMA device (mlx5_0) for verbs.
+	// +kubebuilder:validation:Pattern=`^[A-Za-z0-9_.:-]+$`
 	// +optional
 	FabricDomain string `json:"fabricDomain,omitempty"`
 	// ClientUserMap becomes credential_config.client_user_map: the user and

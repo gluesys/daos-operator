@@ -133,6 +133,7 @@ spec:
                     description: |-
                       FabricDomain is D_DOMAIN for the pinned address. Unset: the interface for a
                       tcp provider, its RDMA device (mlx5_0) for verbs.
+                    pattern: ^[A-Za-z0-9_.:-]+$
                     type: string
                   fabricSubnet:
                     description: |-

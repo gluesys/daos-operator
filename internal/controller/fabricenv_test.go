@@ -13,61 +13,23 @@ import (
 	daosv1alpha1 "github.com/gluesys/daos-operator/api/v1alpha1"
 )
 
-// /proc/net of the node of 2026-11-29: ib0 holds its own 10.10.36.22 first and the
-// alias 172.22.94.40 that reaches the other system second.
-const (
-	fibTrie = `Main:
-  +-- 0.0.0.0/0 3 0 5
-     |-- 0.0.0.0
-        /0 universe UNICAST
-     +-- 10.10.36.0/24 2 0 2
-        |-- 10.10.36.0
-           /24 link UNICAST
-        |-- 10.10.36.22
-           /32 host LOCAL
-     +-- 172.22.94.0/24 2 0 2
-        |-- 172.22.94.0
-           /24 link UNICAST
-        |-- 172.22.94.40
-           /32 host LOCAL
-     |-- 192.168.35.22
-        /32 host LOCAL
-Local:
-  +-- 0.0.0.0/0 3 0 5
-     |-- 10.10.36.22
-        /32 host LOCAL
-     |-- 172.22.94.40
-        /32 host LOCAL
-`
-	routes = "Iface\tDestination\tGateway \tFlags\tRefCnt\tUse\tMetric\tMask\t\tMTU\tWindow\tIRTT\n" +
-		"ens18\t00000000\t0100A8C0\t0003\t0\t0\t100\t00000000\t0\t0\t0\n" +
-		"ens18\t0000A8C0\t00000000\t0001\t0\t0\t100\t00C0FFFF\t0\t0\t0\n" +
-		"ib0\t00240A0A\t00000000\t0001\t0\t0\t150\t00FFFFFF\t0\t0\t0\n" +
-		"ib0\t005E16AC\t00000000\t0001\t0\t0\t150\t00FFFFFF\t0\t0\t0\n"
-)
+// the node of 2026-11-29: ib0 holds its own 10.10.36.22 and the alias 172.22.94.40
+// that reaches the other system; ens18 is the management network
+const nodeAddrs = "ib0=10.10.36.22,ib0=172.22.94.40,ens18=192.168.35.22"
 
-func runPrelude(t *testing.T, sys *daosv1alpha1.DaosSystem, withDevice bool) (string, error) {
+func runPrelude(t *testing.T, sys *daosv1alpha1.DaosSystem, addrs string, withDevice bool) (string, error) {
 	t.Helper()
 	if _, err := exec.LookPath("python3"); err != nil {
 		t.Skip("python3 not here; the client images have it")
 	}
-	dir := t.TempDir()
-	proc, sysNet := filepath.Join(dir, "proc"), filepath.Join(dir, "sys")
-	for p, body := range map[string]string{filepath.Join(proc, "fib_trie"): fibTrie, filepath.Join(proc, "route"): routes} {
-		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
+	sysNet := filepath.Join(t.TempDir(), "sys")
 	if withDevice {
 		if err := os.MkdirAll(filepath.Join(sysNet, "ib0", "device", "infiniband", "mlx5_1"), 0o755); err != nil {
 			t.Fatal(err)
 		}
 	}
-	cmd := exec.Command("bash", "-c", fabricPrelude(sys)+`echo "$D_INTERFACE $D_DOMAIN"`)
-	cmd.Env = append(os.Environ(), "FABRIC_PROC="+proc, "FABRIC_SYS="+sysNet)
+	cmd := exec.Command("bash", "-c", fabricPrelude(sys)+`echo "$D_INTERFACE|$D_DOMAIN"`)
+	cmd.Env = append(os.Environ(), "FABRIC_ADDRS="+addrs, "FABRIC_SYS="+sysNet)
 	out, err := cmd.CombinedOutput()
 	return strings.TrimSpace(string(out)), err
 }
@@ -79,15 +41,21 @@ func TestFabricPreludePinsTheAddressInTheSubnet(t *testing.T) {
 	}
 	sys.Spec.Provider = "ofi+tcp"
 	sys.Spec.Client.FabricSubnet = "172.22.94.0/24"
-	if out, err := runPrelude(t, sys, false); err != nil || out != "172.22.94.40 ib0" {
+	if out, err := runPrelude(t, sys, nodeAddrs, false); err != nil || out != "172.22.94.40|ib0" {
 		t.Fatalf("tcp: %q %v", out, err)
 	}
 	sys.Spec.Provider = "ofi+verbs;ofi_rxm"
-	if out, err := runPrelude(t, sys, true); err != nil || out != "172.22.94.40 mlx5_1" {
+	if out, err := runPrelude(t, sys, nodeAddrs, true); err != nil || out != "172.22.94.40|mlx5_1" {
 		t.Fatalf("verbs: %q %v", out, err)
 	}
+	// the interface is the one holding the address, whatever else shares its subnet's
+	// routes: ens19 carries no address in the subnet, so it is not considered
+	if out, err := runPrelude(t, sys, "ens19=10.10.35.22,ib0=172.22.94.40", true); err != nil || out != "172.22.94.40|mlx5_1" {
+		t.Fatalf("verbs, other NIC: %q %v", out, err)
+	}
+	// an explicit domain is used as is: no device lookup that could fail
 	sys.Spec.Client.FabricDomain = "mlx5_0"
-	if out, err := runPrelude(t, sys, false); err != nil || out != "172.22.94.40 mlx5_0" {
+	if out, err := runPrelude(t, sys, nodeAddrs, false); err != nil || out != "172.22.94.40|mlx5_0" {
 		t.Fatalf("explicit domain: %q %v", out, err)
 	}
 	// the command stops before the client runs, saying why
@@ -98,9 +66,28 @@ func TestFabricPreludePinsTheAddressInTheSubnet(t *testing.T) {
 		"172.22.94.0/24": "no RDMA device behind ib0", // verbs, no device in sys
 	} {
 		sys.Spec.Client.FabricSubnet = subnet
-		out, err := runPrelude(t, sys, false)
-		if err == nil || !strings.Contains(out, want) || strings.Contains(out, "D_INTERFACE") {
+		out, err := runPrelude(t, sys, nodeAddrs, false)
+		if err == nil || !strings.Contains(out, want) || strings.Contains(out, "|") {
 			t.Errorf("%s: %q %v, want failure %q", subnet, out, err, want)
+		}
+	}
+}
+
+// fabricDomain is data: a value that is no device name is refused before the client
+// runs, and nothing in it is executed.
+func TestFabricDomainIsNeverRun(t *testing.T) {
+	marker := filepath.Join(t.TempDir(), "ran")
+	sys := &daosv1alpha1.DaosSystem{}
+	sys.Spec.Provider = "ofi+tcp"
+	sys.Spec.Client.FabricSubnet = "172.22.94.0/24"
+	for _, dom := range []string{"mlx5_0; touch " + marker, "$(touch " + marker + ")", "`touch " + marker + "`", "a b"} {
+		sys.Spec.Client.FabricDomain = dom
+		out, err := runPrelude(t, sys, nodeAddrs, false)
+		if err == nil || !strings.Contains(out, "is not a device name") {
+			t.Errorf("%q: %q %v, want a refusal", dom, out, err)
+		}
+		if _, err := os.Stat(marker); err == nil {
+			t.Fatalf("%q was executed", dom)
 		}
 	}
 }

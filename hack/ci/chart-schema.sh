@@ -230,6 +230,7 @@ print("%s controller=%s" % (node, ctrl))'; }
     # daos-csi whose whole-SemVer tag predates --fabric-subnet is refused, nothing without a subnet
     fabric() { res=$(helm template daos-operator "$chart" -n daos-system -f "$chart/ci/csi-values.yaml" "$@" 2>&1) && rc=0 || rc=$?
         if [ $rc -ne 0 ] && grep -q "needs a daos-csi image with --fabric-subnet" <<<"$res"; then echo refused
+        elif [ $rc -ne 0 ] && grep -q "the fabric subnet needs the system's provider" <<<"$res"; then echo noprovider
         elif [ $rc -ne 0 ]; then echo "failed: $(tail -1 <<<"$res")"
         else { grep -o -e '--fabric-[a-z]*=[^"]*' <<<"$res" || true; } | tr '\n' ' ' | sed 's/ $//'; fi; }
     for case in "--set csi.image.tag=v0.3.5|" \
@@ -238,6 +239,8 @@ print("%s controller=%s" % (node, ctrl))'; }
                 "--set csi.image.tag=v0.3.5 --set system.spec.client.fabricSubnet=172.22.94.0/24 --set csi.fabricSubnet=10.10.35.0/24|--fabric-subnet=10.10.35.0/24 --fabric-provider=ofi+tcp" \
                 "--set csi.image.tag=v0.3.5 --set csi.system=other --set system.spec.client.fabricSubnet=172.22.94.0/24|" \
                 "--set csi.image.tag=v0.3.5 --set csi.system=other --set csi.fabricSubnet=10.10.35.0/24 --set csi.fabricProvider=ofi+verbs;ofi_rxm|--fabric-subnet=10.10.35.0/24 --fabric-provider=ofi+verbs;ofi_rxm" \
+                "--set csi.image.tag=v0.3.5 --set csi.system=other --set csi.fabricSubnet=10.10.35.0/24|noprovider" \
+                "--set csi.image.tag=v0.3.5 --set csi.system=other --set csi.fabricSubnet=10.10.35.0/24 --set csi.fabricDomain=mlx5_0|--fabric-subnet=10.10.35.0/24 --fabric-domain=mlx5_0" \
                 "--set csi.image.tag=v0.3.4 --set system.spec.client.fabricSubnet=172.22.94.0/24|refused" \
                 "--set csi.image.tag=fab-067bcc4 --set system.spec.client.fabricSubnet=172.22.94.0/24|--fabric-subnet=172.22.94.0/24 --fabric-provider=ofi+tcp"; do
         args="${case%%|*}"; want="${case#*|}"; got=$(fabric $args)

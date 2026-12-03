@@ -549,13 +549,20 @@ only when they are recreated.
   names. If that interface also carries an alias (say, to reach another
   system's subnet over the same fabric), the client may advertise the address
   the servers cannot answer: `dmg` works, but volume mounts and `daos` commands
-  end in `DER_TIMEDOUT`. Set `spec.client.fabricSubnet` (chart:
-  `system.spec.client.fabricSubnet`) to the subnet the servers use; the
-  operator's `daos` Jobs, the S3 gateways and the CSI node plugin then pass
-  that node's address in the subnet as `D_INTERFACE` (and the interface, or its
-  RDMA device for verbs, as `D_DOMAIN`; `fabricDomain` overrides). The agent's
-  own config cannot hold an address: DAOS 2.8's agent drops a `fabric_ifaces`
-  entry that is not an interface name. Needs daos-csi v0.3.5 for the CSI part.
+  end in `DER_TIMEDOUT`. Pin the subnet the servers use; each client then
+  passes that node's address in it as `D_INTERFACE` (and the interface, or its
+  RDMA device for verbs, as `D_DOMAIN`; `fabricDomain` overrides):
+  - `spec.client.fabricSubnet` on the DaosSystem covers the operator's `daos`
+    Jobs and the S3 gateways.
+  - The CSI node plugin takes its flags from the Helm values, not from the CR.
+    For a system this release creates, set `system.spec.client.fabricSubnet`
+    and upgrade the release: the CR and the CSI both get it. For a system made
+    elsewhere, also set `csi.fabricSubnet` and `csi.fabricProvider` (or
+    `csi.fabricDomain`) on the release that runs the CSI. Editing only the CR
+    leaves the CSI unpinned. Needs daos-csi v0.3.5.
+
+  The agent's own config cannot hold an address: DAOS 2.8's agent drops a
+  `fabric_ifaces` entry that is not an interface name.
 - **On an RDMA fabric** (`ofi+verbs`, `ucx`), clients also need the verbs devices:
   without `/dev/infiniband` the libfabric verbs provider fails to initialise.
 - **Hugepages on every server node.** The `kdev` and `file` storage classes do
