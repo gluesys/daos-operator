@@ -193,6 +193,20 @@ print("ok" if ok else "bad: " + args)' 2>&1)
         if [ "$got" = "$want" ]; then echo "ok    csi maxVolumesPerNode ${args#$out/} -> ${want:-no flag}"
         else echo "FAIL  csi maxVolumesPerNode ${args#$out/}: '$got', want '${want:-no flag}'"; fail=1; fi
     done
+    # csi TLS: the node plugin's agent and the controller's daos client get <system>-certs whenever
+    # this release's own system runs with TLS (allowInsecure false), whatever csi.tls says; for a
+    # system made elsewhere (csi.system) only csi.tls turns them on
+    certs() { helm template daos-operator "$chart" -n daos-system -f "$chart/ci/csi-values.yaml" "$@" 2>&1 | grep -c 'name: certs-' || true; }
+    for case in "--set system.spec.allowInsecure=true|0" \
+                "--set system.spec.allowInsecure=false|4" \
+                "--set system.spec.allowInsecure=false --set csi.tls=false|4" \
+                "--set system.spec.allowInsecure=true --set csi.tls=true|4" \
+                "--set system.spec.allowInsecure=false --set csi.system=other|0" \
+                "--set system.spec.allowInsecure=false --set csi.system=other --set csi.tls=true|4"; do
+        args="${case%%|*}"; want="${case#*|}"; got=$(certs $args)
+        if [ "$got" = "$want" ]; then echo "ok    csi certs $args -> $want"
+        else echo "FAIL  csi certs $args: $got, want $want"; fail=1; fi
+    done
     # criticalPodQuota (ADR-csi-002 open question 4): a PriorityClass-scoped quota in the release
     # namespace by default, none when off
     q=$(helm template daos-operator "$chart" -n daos-system -f "$chart/ci/csi-mountpod-values.yaml" | grep -c -e '^kind: ResourceQuota' -e 'scopeName: PriorityClass' || true)
