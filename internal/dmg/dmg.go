@@ -468,16 +468,19 @@ func nextEnvelope(s string) (*Envelope, string, error) {
 			rest = rest[i+1:]
 			continue
 		}
+		end := i + int(dec.InputOffset())
 		if _, ok := raw["status"]; !ok {
-			rest = rest[i+1:] // a JSON object of some other kind (a structured log line)
+			// a JSON object of some other kind (a structured log line): skip all of it,
+			// so an object nested inside (`"detail":{"status":0}`) is not taken either
+			rest = rest[end:]
 			continue
 		}
 		var e Envelope
-		if err := json.Unmarshal([]byte(rest[i:i+int(dec.InputOffset())]), &e); err != nil {
-			rest = rest[i+1:]
+		if err := json.Unmarshal([]byte(rest[i:end]), &e); err != nil {
+			rest = rest[end:]
 			continue
 		}
-		return &e, rest[i+int(dec.InputOffset()):], nil
+		return &e, rest[end:], nil
 	}
 }
 

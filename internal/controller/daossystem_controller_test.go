@@ -760,7 +760,7 @@ var _ = Describe("DaosSystem Controller", func() {
 		Expect(cond(getSys(), daosv1alpha1.ConditionFormatted).Reason).To(Equal("Probing"))
 
 		By("dmg says uninitialized -> pendingFormat, no format call")
-		f.set("system query -v", &dmg.Result{Done: true, ExitCode: 1, Output: "some log line\n" + dmgUninitialized})
+		f.set("system query -v", &dmg.Result{Done: true, ExitCode: 1, Output: "some log line\n" + `{"level":"warn","detail":{"status":0}}` + "\n" + dmgUninitialized})
 		reconcileWith(f)
 		sys := getSys()
 		Expect(sys.Status.PendingFormat).To(BeTrue())

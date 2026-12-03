@@ -305,6 +305,7 @@ func TestParseSkipsBracesInLogLines(t *testing.T) {
 		"unbalanced brace": "2026/12/03 12:01:35 client ERR fabric {Ep: verbs} not ready\n" + envelope + "\nERROR: daos: failed\n",
 		"json log object":  `{"level":"warn","msg":"retrying"}` + "\n" + envelope + "\n",
 		"both":             "WARN {E\n" + `{"msg":"x"}` + "\n" + envelope,
+		"nested status":    `{"level":"warn","detail":{"status":0}}` + "\n" + envelope + "\n",
 	} {
 		e, err := Parse(out)
 		if err != nil || e.Status != -1003 || e.Error == nil {
