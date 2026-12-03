@@ -60,7 +60,8 @@
 {{- $cl := .Values.system.spec.client | default dict }}
 {{- $_ := set $fab "subnet" ($fab.subnet | default ($cl.fabricSubnet | default "")) }}
 {{- $_ := set $fab "domain" ($fab.domain | default ($cl.fabricDomain | default "")) }}
-{{- $_ := set $fab "provider" ($fab.provider | default (.Values.system.spec.provider | default "")) }}
+{{- /* the CRD's own default when the values leave the provider out */}}
+{{- $_ := set $fab "provider" ($fab.provider | default (.Values.system.spec.provider | default "ofi+verbs;ofi_rxm")) }}
 {{- end }}
 {{- if and $fab.subnet (not $fab.provider) (not $fab.domain) }}
 {{- fail "the fabric subnet needs the system's provider: set csi.fabricProvider (e.g. ofi+tcp, ofi+verbs;ofi_rxm) or csi.fabricDomain" }}

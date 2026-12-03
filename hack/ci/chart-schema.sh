@@ -241,6 +241,7 @@ print("%s controller=%s" % (node, ctrl))'; }
                 "--set csi.image.tag=v0.3.5 --set csi.system=other --set csi.fabricSubnet=10.10.35.0/24 --set csi.fabricProvider=ofi+verbs;ofi_rxm|--fabric-subnet=10.10.35.0/24 --fabric-provider=ofi+verbs;ofi_rxm" \
                 "--set csi.image.tag=v0.3.5 --set csi.system=other --set csi.fabricSubnet=10.10.35.0/24|noprovider" \
                 "--set csi.image.tag=v0.3.5 --set csi.system=other --set csi.fabricSubnet=10.10.35.0/24 --set csi.fabricDomain=mlx5_0|--fabric-subnet=10.10.35.0/24 --fabric-domain=mlx5_0" \
+                "--set csi.image.tag=v0.3.5 --set system.spec.provider=null --set system.spec.client.fabricSubnet=172.22.94.0/24|--fabric-subnet=172.22.94.0/24 --fabric-provider=ofi+verbs;ofi_rxm" \
                 "--set csi.image.tag=v0.3.4 --set system.spec.client.fabricSubnet=172.22.94.0/24|refused" \
                 "--set csi.image.tag=fab-067bcc4 --set system.spec.client.fabricSubnet=172.22.94.0/24|--fabric-subnet=172.22.94.0/24 --fabric-provider=ofi+tcp"; do
         args="${case%%|*}"; want="${case#*|}"; got=$(fabric $args)

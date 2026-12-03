@@ -47,7 +47,9 @@ def addrs():
             p = a.next
     finally:
         libc.freeifaddrs(head)
-found = sorted({(n, ip) for n, ip in addrs() if ip in net})
+# an IPv4 alias comes back under its label (ib0:1); the kernel makes every label start
+# with the link name and a colon, and link names have no colon: the link is the part before
+found = sorted({(n.split(":")[0], ip) for n, ip in addrs() if ip in net})
 if len(found) != 1:
     sys.exit("fabric subnet %s: %s on this node" % (net, "no address" if not found else "more than one address (" + ", ".join("%s on %s" % (ip, n) for n, ip in found) + "); narrow the subnet"))
 iface, ip = found[0]

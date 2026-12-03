@@ -53,6 +53,15 @@ func TestFabricPreludePinsTheAddressInTheSubnet(t *testing.T) {
 	if out, err := runPrelude(t, sys, "ens19=10.10.35.22,ib0=172.22.94.40", true); err != nil || out != "172.22.94.40|mlx5_1" {
 		t.Fatalf("verbs, other NIC: %q %v", out, err)
 	}
+	// an alias reported under its label (ib0:1) is the link ib0: its device and its domain
+	if out, err := runPrelude(t, sys, "ib0=10.10.36.22,ib0:1=172.22.94.40", true); err != nil || out != "172.22.94.40|mlx5_1" {
+		t.Fatalf("verbs, alias label: %q %v", out, err)
+	}
+	sys.Spec.Provider = "ofi+tcp"
+	if out, err := runPrelude(t, sys, "ib0=10.10.36.22,ib0:1=172.22.94.40", false); err != nil || out != "172.22.94.40|ib0" {
+		t.Fatalf("tcp, alias label: %q %v", out, err)
+	}
+	sys.Spec.Provider = "ofi+verbs;ofi_rxm"
 	// an explicit domain is used as is: no device lookup that could fail
 	sys.Spec.Client.FabricDomain = "mlx5_0"
 	if out, err := runPrelude(t, sys, nodeAddrs, false); err != nil || out != "172.22.94.40|mlx5_0" {
