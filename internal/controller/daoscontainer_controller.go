@@ -114,9 +114,11 @@ func (r *DaosContainerReconciler) event(obj runtime.Object, typ, reason, msg str
 
 // clientCommand wraps a `daos` invocation: wait for the agent, optionally write
 // the ACL file, then exec.
-func clientCommand(sysName string, acl []string, args ...string) []string {
+func clientCommand(sys *daosv1alpha1.DaosSystem, acl []string, args ...string) []string {
+	sysName := systemName(sys)
 	var b strings.Builder
 	b.WriteString(waitForAgent)
+	b.WriteString(fabricPrelude(sys))
 	if len(acl) > 0 {
 		b.WriteString("printf '%s\\n'")
 		for _, e := range acl {
@@ -169,7 +171,7 @@ func (r *DaosContainerReconciler) opSpec(c *daosv1alpha1.DaosContainer, pool *da
 	}
 	switch op {
 	case "query":
-		spec.Command = clientCommand(systemName(sys), nil, "cont", "query", pl, cl)
+		spec.Command = clientCommand(sys, nil, "cont", "query", pl, cl)
 	case opCreate:
 		props := []string{}
 		if c.Spec.RedundancyFactor != nil {
@@ -205,15 +207,15 @@ func (r *DaosContainerReconciler) opSpec(c *daosv1alpha1.DaosContainer, pool *da
 		if len(c.Spec.ACL) > 0 {
 			args = append(args, "--acl-file", aclFilePath)
 		}
-		spec.Command = clientCommand(systemName(sys), c.Spec.ACL, args...)
+		spec.Command = clientCommand(sys, c.Spec.ACL, args...)
 	case opACL:
-		spec.Command = clientCommand(systemName(sys), c.Spec.ACL, "cont", "overwrite-acl", pl, cl, "--acl-file", aclFilePath)
+		spec.Command = clientCommand(sys, c.Spec.ACL, "cont", "overwrite-acl", pl, cl, "--acl-file", aclFilePath)
 	case opDestroy:
-		spec.Command = clientCommand(systemName(sys), nil, "cont", "destroy", pl, cl)
+		spec.Command = clientCommand(sys, nil, "cont", "destroy", pl, cl)
 	case opHeal:
-		spec.Command = clientCommand(systemName(sys), nil, "cont", "set-prop", pl, cl, "--properties", "status:healthy")
+		spec.Command = clientCommand(sys, nil, "cont", "set-prop", pl, cl, "--properties", "status:healthy")
 	case opQuota:
-		spec.Command = clientCommand(systemName(sys), nil, "cont", "set-prop", pl, cl, "--properties", quotaProps(c))
+		spec.Command = clientCommand(sys, nil, "cont", "set-prop", pl, cl, "--properties", quotaProps(c))
 	}
 	return spec
 }

@@ -312,6 +312,22 @@ type ClientSpec struct {
 	// restriction off, for clients whose interface names differ from the servers'
 	// -- which is why this is a pointer.
 	IncludeFabricIfaces *[]string `json:"includeFabricIfaces,omitempty"`
+	// FabricSubnet pins the address the DAOS clients on a node advertise to the
+	// engines: that node's one IPv4 address in this CIDR. The agent names an
+	// interface and the client library takes that interface's first address, so a
+	// fabric interface that also carries an alias for another subnet may advertise
+	// the address the engines cannot answer -- dmg works, every volume mount and
+	// daos command times out (DER_TIMEDOUT). With this set, the operator's daos
+	// Jobs and S3 gateways (and daos-csi, given the same subnet) pass the address as
+	// D_INTERFACE. A node with no address, or more than one, in the subnet runs no
+	// client.
+	// +kubebuilder:validation:Pattern=`^([0-9]{1,3}\.){3}[0-9]{1,3}/[0-9]{1,2}$`
+	// +optional
+	FabricSubnet string `json:"fabricSubnet,omitempty"`
+	// FabricDomain is D_DOMAIN for the pinned address. Unset: the interface for a
+	// tcp provider, its RDMA device (mlx5_0) for verbs.
+	// +optional
+	FabricDomain string `json:"fabricDomain,omitempty"`
 	// ClientUserMap becomes credential_config.client_user_map: the user and
 	// group names the agent puts in a client's credential when it cannot
 	// resolve the client's UID itself. The agent turns a caller's UID into a

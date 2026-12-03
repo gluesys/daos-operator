@@ -166,6 +166,17 @@ csi:
   # the allocatable CPU left / 100m (each mount pod requests that much CPU). A changed
   # value reaches the scheduler when the node plugin restarts. Needs daos-csi v0.3.4 or later.
   maxVolumesPerNode: 0
+  # Pin the address the CSI's DAOS clients (dfuse) advertise: this node's one IPv4 address in
+  # the CIDR. Unset: system.spec.client.fabricSubnet when this release creates the system csi.system
+  # names, else none. Needed when a fabric interface carries more than one address (an alias for
+  # another subnet): the client would advertise the first and time out (DER_TIMEDOUT). A node
+  # with no address, or more than one, in the subnet runs no node plugin. Needs daos-csi v0.3.5.
+  fabricSubnet: ""
+  # D_DOMAIN for the pinned address; unset: the interface (tcp) or its RDMA device (verbs).
+  # Defaults to system.spec.client.fabricDomain for this release's own system.
+  fabricDomain: ""
+  # the system's provider when it is made elsewhere; defaults to system.spec.provider
+  fabricProvider: ""
   # Webhook that gives application containers mountPropagation HostToContainer on DAOS volumes
   # whose StorageClass sets remountOnRecover: "true" (daos-csi ADR-csi-002 §4). After a dfuse
   # restart the node plugin binds the volume again at the pod's path, and only a container mount

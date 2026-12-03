@@ -544,6 +544,18 @@ only when they are recreated.
   advertises. A pod-network client sits behind the CNI's masquerade, so its
   advertised address does not match its source address and every RPC ends in
   `DER_TIMEDOUT`. A cluster that enforces Pod Security needs a `privileged` exception for these pods.
+- **One address per fabric interface, or `spec.client.fabricSubnet`.** The
+  client library advertises the *first* IPv4 address of the interface the agent
+  names. If that interface also carries an alias (say, to reach another
+  system's subnet over the same fabric), the client may advertise the address
+  the servers cannot answer: `dmg` works, but volume mounts and `daos` commands
+  end in `DER_TIMEDOUT`. Set `spec.client.fabricSubnet` (chart:
+  `system.spec.client.fabricSubnet`) to the subnet the servers use; the
+  operator's `daos` Jobs, the S3 gateways and the CSI node plugin then pass
+  that node's address in the subnet as `D_INTERFACE` (and the interface, or its
+  RDMA device for verbs, as `D_DOMAIN`; `fabricDomain` overrides). The agent's
+  own config cannot hold an address: DAOS 2.8's agent drops a `fabric_ifaces`
+  entry that is not an interface name. Needs daos-csi v0.3.5 for the CSI part.
 - **On an RDMA fabric** (`ofi+verbs`, `ucx`), clients also need the verbs devices:
   without `/dev/infiniband` the libfabric verbs provider fails to initialise.
 - **Hugepages on every server node.** The `kdev` and `file` storage classes do

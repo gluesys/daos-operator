@@ -52,6 +52,19 @@
 {{- if and (gt $maxVols 0) (regexMatch "^v?[0-9]+\\.[0-9]+\\.[0-9]+(-[0-9A-Za-z.-]+)?(\\+[0-9A-Za-z.-]+)?$" $csiTag) (semverCompare "<0.3.4-0" (trimPrefix "v" $csiTag)) }}
 {{- fail (printf "csi.maxVolumesPerNode needs a daos-csi image with --max-volumes-per-node (v0.3.4 or later); %s does not have it: use a later csi.image.tag, or leave it 0" $csiTag) }}
 {{- end }}
+{{- /* the fabric address pin (--fabric-subnet, daos-csi v0.3.5+): this release's own system's
+     spec.client.fabricSubnet, so the operator's daos Jobs and the CSI agree; csi.fabricSubnet for a
+     system made elsewhere (or to override) */}}
+{{- $fab := dict "subnet" (.Values.csi.fabricSubnet | default "") "domain" (.Values.csi.fabricDomain | default "") "provider" (.Values.csi.fabricProvider | default "") }}
+{{- if and .Values.system.create (eq $sys .Values.system.name) }}
+{{- $cl := .Values.system.spec.client | default dict }}
+{{- $_ := set $fab "subnet" ($fab.subnet | default ($cl.fabricSubnet | default "")) }}
+{{- $_ := set $fab "domain" ($fab.domain | default ($cl.fabricDomain | default "")) }}
+{{- $_ := set $fab "provider" ($fab.provider | default (.Values.system.spec.provider | default "")) }}
+{{- end }}
+{{- if and $fab.subnet (regexMatch "^v?[0-9]+\\.[0-9]+\\.[0-9]+(-[0-9A-Za-z.-]+)?(\\+[0-9A-Za-z.-]+)?$" $csiTag) (semverCompare "<0.3.5-0" (trimPrefix "v" $csiTag)) }}
+{{- fail (printf "the fabric subnet needs a daos-csi image with --fabric-subnet (v0.3.5 or later); %s does not have it: use a later csi.image.tag, or leave the subnet unset" $csiTag) }}
+{{- end }}
 {{- $img := printf "%s:%s" .Values.csi.image.repository (include "daos-operator.tag" (list .Values.csi.image.tag .Chart.AppVersion "csi.image.tag")) }}
 # exastor/daos-csi (deploy/ mirrored as templates). One CSI deployment per DaosSystem:
 # the node DaemonSet's daos_agent sidecar reads <system>-agent, so csi.system must
@@ -362,6 +375,7 @@ spec:
             {{- if .Values.csi.multiUser }}{{ $dfuse = prepend $dfuse "--multi-user" | uniq }}{{ end }}
             {{- with $dfuse }}, {{ printf "--dfuse-args=%s" (join "," .) | quote }}{{ end }}
             {{- if gt $maxVols 0 }}, "--max-volumes-per-node={{ $maxVols }}"{{ end }}
+            {{- if $fab.subnet }}, {{ printf "--fabric-subnet=%s" $fab.subnet | quote }}, {{ printf "--fabric-provider=%s" $fab.provider | quote }}{{ with $fab.domain }}, {{ printf "--fabric-domain=%s" . | quote }}{{ end }}{{ end }}
             {{- if eq $mm "pod" }}, "--mount-mode=pod", "--mount-namespace={{ $ns }}", {{ printf "--mount-image=%s" ($mp.image | default .Values.system.spec.images.client) | quote }}, {{ printf "--mount-agent-dir=%s" $agentDir | quote }}, {{ printf "--mount-priority-class=%s" ($mp.priorityClassName | default "system-node-critical") | quote }}
             {{- with $mp.memory }}, {{ printf "--mount-memory=%s" . | quote }}{{ end }}
             {{- with $mp.drainWait }}, {{ printf "--mount-drain-wait=%s" . | quote }}{{ end }}
