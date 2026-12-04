@@ -5,6 +5,13 @@
 {{- if and .Values.system.create (eq $sys .Values.system.name) (ne (.Values.system.spec.namespace | default "daos-system") $ns) }}
 {{- fail (printf "csi: the CSI node plugin reads ConfigMap %s-agent from the release namespace %q, but the operator writes it into system.spec.namespace %q. Install the release into %q (helm -n %s), or set system.spec.namespace to %q." $sys $ns (.Values.system.spec.namespace | default "daos-system") (.Values.system.spec.namespace | default "daos-system") (.Values.system.spec.namespace | default "daos-system") $ns) }}
 {{- end }}
+{{- /* the system's certificates (<system>-certs): on whenever this release's own system runs with
+     TLS (allowInsecure false), where the agent refuses to start without them; csi.tls turns them on
+     for a system made elsewhere */}}
+{{- $tls := .Values.csi.tls }}
+{{- if and .Values.system.create (eq $sys .Values.system.name) (not .Values.system.spec.allowInsecure) }}
+{{- $tls = true }}
+{{- end }}
 {{- $mm := .Values.csi.mountMode | default "process" }}
 {{- if not (has $mm (list "process" "pod")) }}
 {{- fail (printf "csi.mountMode must be process or pod, not %q" $mm) }}
@@ -336,7 +343,7 @@ spec:
             - {name: agentcfg, mountPath: /etc/daos/daos_agent.yml, subPath: daos_agent.yml, readOnly: true}
             - {name: agentsock, mountPath: /var/run/daos_agent}
             - {name: dev, mountPath: /dev}
-            {{- if .Values.csi.tls }}
+            {{- if $tls }}
             - {name: certs-agent, mountPath: /etc/daos/certs, readOnly: true}
             {{- end }}
       {{- end }}
@@ -376,7 +383,7 @@ spec:
             - {name: kubelet, mountPath: {{ .Values.csi.kubeletDir }}, mountPropagation: Bidirectional}
             - {name: staging, mountPath: /var/lib/daos-csi, mountPropagation: Bidirectional}
             - {name: dev, mountPath: /dev}
-            {{- if .Values.csi.tls }}
+            {{- if $tls }}
             - {name: certs-admin, mountPath: /etc/daos/certs, readOnly: true}
             {{- end }}
           resources:
@@ -390,7 +397,7 @@ spec:
         - {name: agentsock, emptyDir: {}}
         - name: agentcfg
           configMap: {name: {{ $sys }}-agent}
-        {{- if .Values.csi.tls }}
+        {{- if $tls }}
         - name: certs-agent
           secret:
             secretName: {{ $sys }}-certs

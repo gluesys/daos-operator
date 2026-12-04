@@ -108,7 +108,11 @@ csi:
     enabled: false
     port: 8080
   agentImage: ""          # defaults to system.spec.images.agent
-  tls: false              # mount <system>-certs (agent set for the sidecar, admin set for the daos client)
+  # mount <system>-certs into the node plugin (agent set for its agent sidecar, admin set for its
+  # daos-csi container; the controller never talks to DAOS and gets none). Always on
+  # when this release creates the system with allowInsecure false (its agents need the
+  # certificates); set true for a TLS system made elsewhere (csi.system)
+  tls: false
   sidecars:
     provisioner: registry.k8s.io/sig-storage/csi-provisioner:v5.2.0
     registrar: registry.k8s.io/sig-storage/csi-node-driver-registrar:v2.13.0
