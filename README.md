@@ -562,7 +562,11 @@ only when they are recreated.
     leaves the CSI unpinned. Needs daos-csi v0.3.5.
 
   The agent's own config cannot hold an address: DAOS 2.8's agent drops a
-  `fabric_ifaces` entry that is not an interface name.
+  `fabric_ifaces` entry that is not an interface name. Application pods that the
+  interception webhook prepares are not covered (the webhook sets their
+  environment, not their command, and the address differs per node): on such a
+  node keep one address on the fabric interface, or set `D_INTERFACE` and
+  `D_DOMAIN` in the pod yourself.
 - **On an RDMA fabric** (`ofi+verbs`, `ucx`), clients also need the verbs devices:
   without `/dev/infiniband` the libfabric verbs provider fails to initialise.
 - **Hugepages on every server node.** The `kdev` and `file` storage classes do
