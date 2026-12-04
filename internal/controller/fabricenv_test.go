@@ -114,3 +114,40 @@ func TestClientsCarryThePrelude(t *testing.T) {
 		t.Fatal("prelude without a subnet")
 	}
 }
+
+// The restore Job runs two dfuse of its own: the pin comes before both, and a node
+// without an address reports through the Job's one envelope instead of exiting bare.
+func TestRestoreJobCarriesThePrelude(t *testing.T) {
+	sys := &daosv1alpha1.DaosSystem{}
+	sys.Spec.Provider = "ofi+tcp"
+	plain := restoreCommand(sys, "p-uuid", "c-uuid", "123", "dp", "dc")
+	if strings.Contains(plain[2], "fabric_env") {
+		t.Fatal("prelude without a subnet")
+	}
+	sys.Spec.Client.FabricSubnet = "172.22.94.0/24"
+	body := restoreCommand(sys, "p-uuid", "c-uuid", "123", "dp", "dc")[2]
+	pin, first := strings.Index(body, "fabric_env="), strings.Index(body, "dfuse --sys-name")
+	if pin < 0 || first < pin || strings.Index(body, "fail()") > pin {
+		t.Fatalf("prelude missing, after dfuse, or before fail() is defined: %s", body)
+	}
+	if !strings.Contains(body, `|| fail "no fabric address"`) || strings.Contains(body, "|| exit 1") {
+		t.Fatalf("restore prelude must fail through the envelope: %s", body)
+	}
+	// run the real prelude part of it: the same exports as for the other clients
+	if _, err := exec.LookPath("python3"); err != nil {
+		t.Skip("python3 not here")
+	}
+	log := filepath.Join(t.TempDir(), "log")
+	part := body[pin:strings.Index(body, "dfuse --sys-name")]
+	part = strings.ReplaceAll(part, "'/tmp/daos-restore.log'", log)
+	cmd := exec.Command("bash", "-c", `fail() { echo "FAIL $1: $(cat `+log+`)"; exit 0; }; `+part+`echo "$D_INTERFACE|$D_DOMAIN"`)
+	cmd.Env = append(os.Environ(), "FABRIC_ADDRS="+nodeAddrs)
+	if out, err := cmd.CombinedOutput(); err != nil || strings.TrimSpace(string(out)) != "172.22.94.40|ib0" {
+		t.Fatalf("pin: %q %v", out, err)
+	}
+	cmd = exec.Command("bash", "-c", `fail() { echo "FAIL $1: $(cat `+log+`)"; exit 0; }; `+part+`echo "$D_INTERFACE|$D_DOMAIN"`)
+	cmd.Env = append(os.Environ(), "FABRIC_ADDRS=ens18=192.168.35.22")
+	if out, _ := cmd.CombinedOutput(); !strings.Contains(string(out), "FAIL no fabric address: fabric subnet 172.22.94.0/24: no address") {
+		t.Fatalf("no address: %q", out)
+	}
+}

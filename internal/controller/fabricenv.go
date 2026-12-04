@@ -69,12 +69,19 @@ print(ip, dom)
 // fabricPrelude is the shell that pins a client's fabric address before it runs,
 // or "" without spec.client.fabricSubnet. See daosv1alpha1.ClientSpec.FabricSubnet.
 func fabricPrelude(sys *daosv1alpha1.DaosSystem) string {
+	return fabricPreludeOr(sys, "exit 1")
+}
+
+// fabricPreludeOr is fabricPrelude with onFail run when no address is found (the
+// script's reason goes to stderr): a script with its own way to report, such as the
+// restore Job's envelope, passes it here.
+func fabricPreludeOr(sys *daosv1alpha1.DaosSystem, onFail string) string {
 	c := sys.Spec.Client
 	if c.FabricSubnet == "" {
 		return ""
 	}
 	// the script's output is data ("<address> <domain>", both checked there): split, never eval
 	return "fabric_env=$(python3 -c " + dmg.ShellQuote(fabricEnvScript) + " " + dmg.ShellQuote(c.FabricSubnet) + " " +
-		dmg.ShellQuote(sys.Spec.Provider) + " " + dmg.ShellQuote(c.FabricDomain) + ") || exit 1; " +
+		dmg.ShellQuote(sys.Spec.Provider) + " " + dmg.ShellQuote(c.FabricDomain) + ") || " + onFail + "; " +
 		"export D_INTERFACE=\"${fabric_env%% *}\" D_DOMAIN=\"${fabric_env#* }\"; "
 }
