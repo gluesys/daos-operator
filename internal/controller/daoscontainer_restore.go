@@ -61,7 +61,8 @@ const (
 // restoreCommand is the restore Job's script. It prints exactly one JSON
 // envelope at the end (the tools' own output goes to a log whose tail is put in
 // the error), so dfuse or cp messages never parse as the answer.
-func restoreCommand(sysName, srcPoolUUID, srcContUUID, epoch, dstPool, dstCont string) []string {
+func restoreCommand(sys *daosv1alpha1.DaosSystem, srcPoolUUID, srcContUUID, epoch, dstPool, dstCont string) []string {
+	sysName := systemName(sys)
 	q := dmg.ShellQuote
 	src, dst, log := q(restoreSrc), q(restoreDst), q(restoreLog)
 	var b strings.Builder
@@ -72,6 +73,9 @@ func restoreCommand(sysName, srcPoolUUID, srcContUUID, epoch, dstPool, dstCont s
 	b.WriteString(`mounted() { grep -q " $1 fuse" /proc/mounts; }; `)
 	b.WriteString(`wait_mount() { for i in $(seq 1 60); do mounted "$1" && return 0; sleep 1; done; return 1; }; `)
 	b.WriteString(`mkdir -p ` + src + ` ` + dst + ` && : > ` + log + `; `)
+	// both dfuse are DAOS clients: pin the fabric address first, failing through the envelope.
+	// The script's reason goes to the log the envelope's error quotes
+	b.WriteString(strings.Replace(fabricPreludeOr(sys, `fail "no fabric address"`), "python3 -c", "python3 2>>"+log+" -c", 1))
 	b.WriteString(`dfuse --sys-name ` + q(sysName) + ` --pool ` + q(srcPoolUUID) + ` --container ` + q(srcContUUID) +
 		` --mountpoint ` + src + ` --snap-epoch ` + q(epoch) + ` --foreground >>` + log + ` 2>&1 & `)
 	b.WriteString(`dfuse --sys-name ` + q(sysName) + ` --pool ` + q(dstPool) + ` --container ` + q(dstCont) +
@@ -133,7 +137,7 @@ func (r *DaosContainerReconciler) restoreSpec(c *daosv1alpha1.DaosContainer, poo
 	if spec.DeadlineSeconds <= 0 {
 		spec.DeadlineSeconds = restoreDeadlineDefault
 	}
-	spec.Command = restoreCommand(systemName(sys), src.PoolUUID, src.ContainerUUID, src.Epoch, poolLabel(pool), contLabel(c))
+	spec.Command = restoreCommand(sys, src.PoolUUID, src.ContainerUUID, src.Epoch, poolLabel(pool), contLabel(c))
 	return spec
 }
 

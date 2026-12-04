@@ -544,6 +544,29 @@ only when they are recreated.
   advertises. A pod-network client sits behind the CNI's masquerade, so its
   advertised address does not match its source address and every RPC ends in
   `DER_TIMEDOUT`. A cluster that enforces Pod Security needs a `privileged` exception for these pods.
+- **One address per fabric interface, or `spec.client.fabricSubnet`.** The
+  client library advertises the *first* IPv4 address of the interface the agent
+  names. If that interface also carries an alias (say, to reach another
+  system's subnet over the same fabric), the client may advertise the address
+  the servers cannot answer: `dmg` works, but volume mounts and `daos` commands
+  end in `DER_TIMEDOUT`. Pin the subnet the servers use; each client then
+  passes that node's address in it as `D_INTERFACE` (and the interface, or its
+  RDMA device for verbs, as `D_DOMAIN`; `fabricDomain` overrides):
+  - `spec.client.fabricSubnet` on the DaosSystem covers the operator's `daos`
+    Jobs and the S3 gateways.
+  - The CSI node plugin takes its flags from the Helm values, not from the CR.
+    For a system this release creates, set `system.spec.client.fabricSubnet`
+    and upgrade the release: the CR and the CSI both get it. For a system made
+    elsewhere, also set `csi.fabricSubnet` and `csi.fabricProvider` (or
+    `csi.fabricDomain`) on the release that runs the CSI. Editing only the CR
+    leaves the CSI unpinned. Needs daos-csi v0.3.5.
+
+  The agent's own config cannot hold an address: DAOS 2.8's agent drops a
+  `fabric_ifaces` entry that is not an interface name. Application pods that the
+  interception webhook prepares are not covered (the webhook sets their
+  environment, not their command, and the address differs per node): on such a
+  node keep one address on the fabric interface, or set `D_INTERFACE` and
+  `D_DOMAIN` in the pod yourself.
 - **On an RDMA fabric** (`ofi+verbs`, `ucx`), clients also need the verbs devices:
   without `/dev/infiniband` the libfabric verbs provider fails to initialise.
 - **Hugepages on every server node.** The `kdev` and `file` storage classes do

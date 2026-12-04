@@ -225,6 +225,29 @@ print("%s controller=%s" % (node, ctrl))'; }
         if [ "$got" = "$want" ]; then echo "ok    csi certs $args -> $want"
         else echo "FAIL  csi certs $args: $got, want $want"; fail=1; fi
     done
+    # the fabric address pin: this release's own system's spec.client.fabricSubnet (with its provider
+    # and domain) reaches the node plugin, csi.fabric* overrides or serves a system made elsewhere, a
+    # daos-csi whose whole-SemVer tag predates --fabric-subnet is refused, nothing without a subnet
+    fabric() { res=$(helm template daos-operator "$chart" -n daos-system -f "$chart/ci/csi-values.yaml" "$@" 2>&1) && rc=0 || rc=$?
+        if [ $rc -ne 0 ] && grep -q "needs a daos-csi image with --fabric-subnet" <<<"$res"; then echo refused
+        elif [ $rc -ne 0 ] && grep -q "the fabric subnet needs the system's provider" <<<"$res"; then echo noprovider
+        elif [ $rc -ne 0 ]; then echo "failed: $(tail -1 <<<"$res")"
+        else { grep -o -e '--fabric-[a-z]*=[^"]*' <<<"$res" || true; } | tr '\n' ' ' | sed 's/ $//'; fi; }
+    for case in "--set csi.image.tag=v0.3.5|" \
+                "--set csi.image.tag=v0.3.5 --set system.spec.client.fabricSubnet=172.22.94.0/24|--fabric-subnet=172.22.94.0/24 --fabric-provider=ofi+tcp" \
+                "--set csi.image.tag=v0.3.5 --set system.spec.client.fabricSubnet=172.22.94.0/24 --set system.spec.client.fabricDomain=mlx5_0|--fabric-subnet=172.22.94.0/24 --fabric-provider=ofi+tcp --fabric-domain=mlx5_0" \
+                "--set csi.image.tag=v0.3.5 --set system.spec.client.fabricSubnet=172.22.94.0/24 --set csi.fabricSubnet=10.10.35.0/24|--fabric-subnet=10.10.35.0/24 --fabric-provider=ofi+tcp" \
+                "--set csi.image.tag=v0.3.5 --set csi.system=other --set system.spec.client.fabricSubnet=172.22.94.0/24|" \
+                "--set csi.image.tag=v0.3.5 --set csi.system=other --set csi.fabricSubnet=10.10.35.0/24 --set csi.fabricProvider=ofi+verbs;ofi_rxm|--fabric-subnet=10.10.35.0/24 --fabric-provider=ofi+verbs;ofi_rxm" \
+                "--set csi.image.tag=v0.3.5 --set csi.system=other --set csi.fabricSubnet=10.10.35.0/24|noprovider" \
+                "--set csi.image.tag=v0.3.5 --set csi.system=other --set csi.fabricSubnet=10.10.35.0/24 --set csi.fabricDomain=mlx5_0|--fabric-subnet=10.10.35.0/24 --fabric-domain=mlx5_0" \
+                "--set csi.image.tag=v0.3.5 --set system.spec.provider=null --set system.spec.client.fabricSubnet=172.22.94.0/24|--fabric-subnet=172.22.94.0/24 --fabric-provider=ofi+verbs;ofi_rxm" \
+                "--set csi.image.tag=v0.3.4 --set system.spec.client.fabricSubnet=172.22.94.0/24|refused" \
+                "--set csi.image.tag=fab-067bcc4 --set system.spec.client.fabricSubnet=172.22.94.0/24|--fabric-subnet=172.22.94.0/24 --fabric-provider=ofi+tcp"; do
+        args="${case%%|*}"; want="${case#*|}"; got=$(fabric $args)
+        if [ "$got" = "$want" ]; then echo "ok    csi fabric $args -> ${want:-no flag}"
+        else echo "FAIL  csi fabric $args: '$got', want '${want:-no flag}'"; fail=1; fi
+    done
     # criticalPodQuota (ADR-csi-002 open question 4): a PriorityClass-scoped quota in the release
     # namespace by default, none when off
     q=$(helm template daos-operator "$chart" -n daos-system -f "$chart/ci/csi-mountpod-values.yaml" | grep -c -e '^kind: ResourceQuota' -e 'scopeName: PriorityClass' || true)

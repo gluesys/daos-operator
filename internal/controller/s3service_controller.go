@@ -212,6 +212,7 @@ func selectorLabels(svc *daosv1alpha1.S3Service) map[string]string {
 func gatewayCommand(svc *daosv1alpha1.S3Service, pool *daosv1alpha1.DaosPool, sys *daosv1alpha1.DaosSystem) []string {
 	var b strings.Builder
 	b.WriteString(waitForAgent)
+	b.WriteString(fabricPrelude(sys))
 	b.WriteString("exec versitygw")
 	fmt.Fprintf(&b, " --port :%d", portOf(svc))
 	if svc.Spec.Region != "" {

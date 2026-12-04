@@ -103,11 +103,11 @@ func (r *DaosContainerSnapshotReconciler) opSpec(s *daosv1alpha1.DaosContainerSn
 	pl, cl := poolLabel(pool), contLabel(c)
 	switch op {
 	case opSnapList:
-		spec.Command = clientCommand(systemName(sys), nil, "cont", "list-snaps", pl, cl)
+		spec.Command = clientCommand(sys, nil, "cont", "list-snaps", pl, cl)
 	case opSnapCreate:
-		spec.Command = clientCommand(systemName(sys), nil, "cont", "create-snap", pl, cl)
+		spec.Command = clientCommand(sys, nil, "cont", "create-snap", pl, cl)
 	case opSnapDelete:
-		spec.Command = clientCommand(systemName(sys), nil, "cont", "destroy-snap", pl, cl, "--epc", s.Status.Epoch)
+		spec.Command = clientCommand(sys, nil, "cont", "destroy-snap", pl, cl, "--epc", s.Status.Epoch)
 	}
 	return spec
 }
