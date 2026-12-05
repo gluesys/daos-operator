@@ -76,7 +76,7 @@ branches yet. The API is `v1alpha1`.
 |---|---|
 | `main` | yes |
 | latest `v0.3.x` (chart `0.4.x`) | yes |
-| `v0.2.x` (chart `0.3.x`) | best effort -- upgrade to `v0.3.4` |
+| `v0.2.x` (chart `0.3.x`) | best effort -- upgrade to `v0.3.5` |
 | `v0.1.0-rc.*` | no |
 | anything else | no |
 
