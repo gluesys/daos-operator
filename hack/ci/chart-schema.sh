@@ -442,15 +442,18 @@ open(t + "/launch.sh", "w").write(cmd[2].replace("/run/hostmount-", t + "/run-")
     echo 2 > "$t/stale"
     ( sleep 3; python3 -c "import socket,sys; socket.socket(socket.AF_UNIX).bind(sys.argv[1])" "$ad/daos_agent.sock" ) &
     launch > "$t/launch.log" 2>&1 & lp=$!
-    for _ in $(seq 40); do [ -s "$t/dfuse-called" ] && break; sleep 0.5; done
+    # the stub writes its pid after its arguments, just before it becomes the sleep
+    for _ in $(seq 40); do [ -s "$t/dfuse-pid" ] && break; sleep 0.5; done
+    dp=$(cat "$t/dfuse-pid" 2>/dev/null || true); alive=no
+    case "$dp" in ''|*[!0-9]*) dp= ;; *) kill -0 "$dp" 2>/dev/null && alive=yes ;; esac
     kill -TERM "$(cat "$t/pid")"
     if wait $lp && [ "$(wc -l < "$t/umount-called")" = 2 ] && [ -d "$t/mnt/daos" ] \
           && grep -qx -- '--sys-name=daos_k8s bai vfroot' <(sed 's/^container query //' "$t/daos-called") \
           && { echo --foreground; cat "$t/args"; echo "$t/mnt/daos"; } | cmp -s - "$t/dfuse-called" \
-          && ! kill -0 "$(cat "$t/dfuse-pid")" 2>/dev/null; then
+          && [ -n "$dp" ] && [ $alive = yes ] && ! kill -0 "$dp" 2>/dev/null; then
         echo "ok    hostMounts launcher: stale mounts detached, waited for the agent, dfuse got the chart's flags, TERM stops it"
     else
-        echo "FAIL  hostMounts launcher:"; sed 's/^/    /' "$t/launch.log" | head -8; head -8 "$t/dfuse-called" 2>/dev/null; fail=1
+        echo "FAIL  hostMounts launcher: (dfuse pid '$dp', alive before TERM: $alive)"; sed 's/^/    /' "$t/launch.log" | head -8; head -8 "$t/dfuse-called" 2>/dev/null; fail=1
     fi
     # 2) a dfuse that keeps exiting must fail the pod after five tries, not spin for ever
     printf '%s\n' '#!/bin/sh' "echo x >> $t/dfuse-tries; exit 1" > "$t/bin/dfuse"; rm -f "$t/dfuse-tries"
