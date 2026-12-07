@@ -93,12 +93,15 @@ helm upgrade daos-operator oci://<registry>/charts/daos-operator \
   --version <new> --namespace daos-system --reuse-values
 ```
 
-Skipping the CRD step loses the new fields, and how depends on the client. Helm 3
-(and `kubectl patch`) gets only a warning (`unknown field "spec.client.fabricSubnet"`):
-the field is dropped, the rest of the change is applied and the upgrade succeeds, so a
-new setting is lost without an error. Helm 4, which applies with server-side apply,
+Skipping the CRD step loses the new fields, and how depends on how the change is
+applied. A client-side merge patch (Helm 3, Helm 4 upgrading a release Helm 3
+installed, `--server-side=false`, `kubectl patch`) gets only a warning (`unknown field
+"spec.client.fabricSubnet"`): the field is dropped, the rest of the change is applied
+and the upgrade succeeds, so a new setting is lost without an error. Server-side apply
+(Helm 4 on a release it installed, `--server-side=true`, `kubectl apply --server-side`)
 and `kubectl apply` or `replace` refuse the whole change instead (`field not declared
-in schema`, `strict decoding error`).
+in schema`, `strict decoding error`). Helm 4's default, `--server-side=auto`, keeps the
+method the release was last applied with.
 
 Upgrading the release replaces the operator; it does not restart the engines. A new
 `spec.images.server` only reports `Upgrading=Pending`. The full-stop engine upgrade
