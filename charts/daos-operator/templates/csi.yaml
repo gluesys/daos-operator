@@ -237,7 +237,20 @@ spec:
       affinity:
         {{- toYaml . | nindent 8 }}
       {{- end }}
+      # daos-csi first: the kubelet pulls and starts containers in this order, and each
+      # sidecar gives up on csi.sock after 30 s. Behind them, a first pull of the large
+      # daos-csi image (an upgrade) restarted every sidecar once.
       containers:
+        - name: daos-csi
+          image: {{ $img }}
+          imagePullPolicy: {{ .Values.csi.image.pullPolicy }}
+          args: ["--mode=controller", "--endpoint=unix:///csi/csi.sock", "--namespace=$(NAMESPACE)", "--driver-name={{ .Values.csi.driverName }}", "--v=2"]
+          env:
+            - name: NAMESPACE
+              valueFrom: {fieldRef: {fieldPath: metadata.namespace}}
+          volumeMounts: [{name: socket, mountPath: /csi}]
+          resources:
+            {{- toYaml .Values.csi.controllerResources | nindent 12 }}
         - name: csi-provisioner
           image: {{ .Values.csi.sidecars.provisioner }}
           args:
@@ -286,16 +299,6 @@ spec:
               valueFrom: {fieldRef: {fieldPath: metadata.namespace}}
           volumeMounts: [{name: socket, mountPath: /csi}]
         {{- end }}
-        - name: daos-csi
-          image: {{ $img }}
-          imagePullPolicy: {{ .Values.csi.image.pullPolicy }}
-          args: ["--mode=controller", "--endpoint=unix:///csi/csi.sock", "--namespace=$(NAMESPACE)", "--driver-name={{ .Values.csi.driverName }}", "--v=2"]
-          env:
-            - name: NAMESPACE
-              valueFrom: {fieldRef: {fieldPath: metadata.namespace}}
-          volumeMounts: [{name: socket, mountPath: /csi}]
-          resources:
-            {{- toYaml .Values.csi.controllerResources | nindent 12 }}
       volumes:
         - {name: socket, emptyDir: {}}
 ---
@@ -364,13 +367,8 @@ spec:
             - {name: certs-agent, mountPath: /etc/daos/certs, readOnly: true}
             {{- end }}
       {{- end }}
+      # daos-csi before the registrar, which waits only 30 s for csi.sock (see the controller)
       containers:
-        - name: registrar
-          image: {{ .Values.csi.sidecars.registrar }}
-          args: ["--csi-address=/csi/csi.sock", "--kubelet-registration-path={{ .Values.csi.kubeletDir }}/plugins/{{ .Values.csi.driverName }}/csi.sock", "--v=2"]
-          volumeMounts:
-            - {name: socket, mountPath: /csi}
-            - {name: registration, mountPath: /registration}
         - name: daos-csi
           image: {{ $img }}
           imagePullPolicy: {{ .Values.csi.image.pullPolicy }}
@@ -406,6 +404,12 @@ spec:
             {{- end }}
           resources:
             {{- toYaml .Values.csi.nodeResources | nindent 12 }}
+        - name: registrar
+          image: {{ .Values.csi.sidecars.registrar }}
+          args: ["--csi-address=/csi/csi.sock", "--kubelet-registration-path={{ .Values.csi.kubeletDir }}/plugins/{{ .Values.csi.driverName }}/csi.sock", "--v=2"]
+          volumeMounts:
+            - {name: socket, mountPath: /csi}
+            - {name: registration, mountPath: /registration}
       volumes:
         - {name: socket, hostPath: {path: {{ .Values.csi.kubeletDir }}/plugins/{{ .Values.csi.driverName }}, type: DirectoryOrCreate}}
         - {name: registration, hostPath: {path: {{ .Values.csi.kubeletDir }}/plugins_registry, type: Directory}}
