@@ -38,6 +38,10 @@ helm upgrade daos-operator oci://ghcr.io/gluesys/charts/daos-operator \
   --version <new> --namespace daos-system --reuse-values
 ```
 
+Skipping the CRD step does not fail: the API server drops the fields an old CRD does
+not know with only a warning (`unknown field "spec.client.fabricSubnet"`), so a new
+setting is lost without an error.
+
 Upgrading the release replaces the operator; it does not restart the engines. A new
 `spec.images.server` only reports `Upgrading=Pending`. The full-stop engine upgrade
 starts when you approve it with `kubectl daos system upgrade <system> [--image I] --yes`, after
@@ -560,6 +564,10 @@ only when they are recreated.
     elsewhere, also set `csi.fabricSubnet` and `csi.fabricProvider` (or
     `csi.fabricDomain`) on the release that runs the CSI. Editing only the CR
     leaves the CSI unpinned. Needs daos-csi v0.3.5.
+  - Turning it on later pins new mounts only. In `csi.mountMode: pod` a volume
+    that is already mounted keeps its mount pod, and with it the address it
+    started with, until the volume is unstaged on that node (its last pod there
+    goes) and staged again.
 
   The agent's own config cannot hold an address: DAOS 2.8's agent drops a
   `fabric_ifaces` entry that is not an interface name. Application pods that the

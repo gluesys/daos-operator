@@ -433,11 +433,12 @@ open(t + "/launch.sh", "w").write(cmd[2].replace("/run/hostmount-", t + "/run-")
     printf '%s\n' '#!/bin/sh' "n=\$(cat $t/stale); echo \$((n-1)) > $t/stale; echo \"\$@\" >> $t/umount-called" > "$t/bin/umount"
     printf '%s\n' '#!/bin/sh' "echo \"\$@\" >> $t/daos-called" > "$t/bin/daos"
     printf '%s\n' '#!/bin/sh' "[ -S $ad/daos_agent.sock ] || { echo no-socket >> $t/dfuse-called; exit 1; }" \
-        "printf '%s\n' \"\$@\" >> $t/dfuse-called; exec sleep 300" > "$t/bin/dfuse"
+        "printf '%s\n' \"\$@\" >> $t/dfuse-called; echo \$\$ > $t/dfuse-pid; exec sleep 300" > "$t/bin/dfuse"
     chmod +x "$t/bin/"*
     launch() { PATH="$t/bin:$PATH" MOUNT_TARGET="$t/mnt/daos" HOST_PATH=/vfroot/daos POOL=bai CONT=vfroot SYS_NAME=daos_k8s \
         AGENT_DIR=/x DAOS_AGENT_DRPC_DIR="$ad" timeout 60 bash -c "echo \$\$ > $t/pid; $(cat "$t/launch.sh")" dfuse $(cat "$t/args"); }
     # 1) two stale mounts, the agent socket shows up late: detach, wait, mount; TERM stops it cleanly
+    #    (its own dfuse is gone: checked by pid, as other work on the host may run a sleep 300 too)
     echo 2 > "$t/stale"
     ( sleep 3; python3 -c "import socket,sys; socket.socket(socket.AF_UNIX).bind(sys.argv[1])" "$ad/daos_agent.sock" ) &
     launch > "$t/launch.log" 2>&1 & lp=$!
@@ -446,7 +447,7 @@ open(t + "/launch.sh", "w").write(cmd[2].replace("/run/hostmount-", t + "/run-")
     if wait $lp && [ "$(wc -l < "$t/umount-called")" = 2 ] && [ -d "$t/mnt/daos" ] \
           && grep -qx -- '--sys-name=daos_k8s bai vfroot' <(sed 's/^container query //' "$t/daos-called") \
           && { echo --foreground; cat "$t/args"; echo "$t/mnt/daos"; } | cmp -s - "$t/dfuse-called" \
-          && ! pgrep -f "^sleep 300$" >/dev/null; then
+          && ! kill -0 "$(cat "$t/dfuse-pid")" 2>/dev/null; then
         echo "ok    hostMounts launcher: stale mounts detached, waited for the agent, dfuse got the chart's flags, TERM stops it"
     else
         echo "FAIL  hostMounts launcher:"; sed 's/^/    /' "$t/launch.log" | head -8; head -8 "$t/dfuse-called" 2>/dev/null; fail=1

@@ -93,6 +93,10 @@ helm upgrade daos-operator oci://<registry>/charts/daos-operator \
   --version <new> --namespace daos-system --reuse-values
 ```
 
+Skipping the CRD step does not fail: the API server drops the fields an old CRD does
+not know with only a warning (`unknown field "spec.client.fabricSubnet"`), so a new
+setting is lost without an error.
+
 Upgrading the release replaces the operator; it does not restart the engines. A new
 `spec.images.server` only reports `Upgrading=Pending`. The full-stop engine upgrade
 starts when you approve it with `kubectl daos system upgrade <system> [--image I] --yes`, after
