@@ -225,6 +225,19 @@ print("%s controller=%s" % (node, ctrl))'; }
         if [ "$got" = "$want" ]; then echo "ok    csi certs $args -> $want"
         else echo "FAIL  csi certs $args: $got, want $want"; fail=1; fi
     done
+    # daos-csi is the first container of both CSI workloads: the kubelet pulls and starts them in
+    # order and every sidecar gives up on csi.sock after 30 s, so behind a slow first pull of the
+    # daos-csi image (an upgrade) each one restarted once
+    for mode in "process" "pod --set system.spec.clientAgent.enabled=true"; do
+        got=$(helm template daos-operator "$chart" -n daos-system -f "$chart/ci/csi-values.yaml" --set csi.mountMode=$mode | python3 -c '
+import sys, yaml
+print(" ".join(sorted("%s=%s" % (d["metadata"]["name"], d["spec"]["template"]["spec"]["containers"][0]["name"])
+               for d in yaml.safe_load_all(sys.stdin)
+               if d and d.get("kind") in ("DaemonSet", "Deployment") and d["metadata"]["name"].startswith("daos-csi-"))))')
+        want="daos-csi-controller=daos-csi daos-csi-node=daos-csi"
+        if [ "$got" = "$want" ]; then echo "ok    csi container order (${mode%% *}): daos-csi first"
+        else echo "FAIL  csi container order (${mode%% *}): $got, want $want"; fail=1; fi
+    done
     # the fabric address pin: this release's own system's spec.client.fabricSubnet (with its provider
     # and domain) reaches the node plugin, csi.fabric* overrides or serves a system made elsewhere, a
     # daos-csi whose whole-SemVer tag predates --fabric-subnet is refused, nothing without a subnet
