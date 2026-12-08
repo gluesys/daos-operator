@@ -1,6 +1,7 @@
 {{- /* default dict: a release upgraded with --reuse-values has no map for options added since */}}
 {{- $mpwOn := (.Values.csi.mountPropagationWebhook | default dict).enabled }}
-{{- $webhooks := or .Values.interception.enabled $mpwOn }}
+{{- $ic := .Values.interception | default dict }}
+{{- $webhooks := or $ic.enabled $mpwOn }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -49,12 +50,12 @@ spec:
             {{- if .Values.leaderElect }}
             - --leader-elect
             {{- end }}
-            {{- if .Values.interception.enabled }}
+            {{- if $ic.enabled }}
             - --interception
             - --interception-system={{ .Values.csi.system | default .Values.system.name }}
-            - --interception-ibv-drivers={{ .Values.interception.ibvDrivers }}
-            - --interception-rdma-resources={{ join "," .Values.interception.rdmaResources }}
-            - --interception-default-pod-security={{ .Values.interception.defaultPodSecurity }}
+            - --interception-ibv-drivers={{ $ic.ibvDrivers }}
+            - --interception-rdma-resources={{ join "," $ic.rdmaResources }}
+            - --interception-default-pod-security={{ $ic.defaultPodSecurity }}
             {{- end }}
             {{- if $mpwOn }}
             - --mount-propagation
