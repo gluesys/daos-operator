@@ -2,8 +2,9 @@
 {{- /* Copyright 2026 Gluesys Co., Ltd. */ -}}
 {{- /* default dict: a release upgraded with --reuse-values has no map for options added since */}}
 {{- $mpw := .Values.csi.mountPropagationWebhook | default dict }}
-{{- if or .Values.interception.enabled $mpw.enabled }}
-{{- if and .Values.interception.enabled (not .Values.csi.enabled) }}{{ fail "interception.enabled needs csi.enabled: it injects into pods that mount the chart's DAOS CSI volumes" }}{{ end }}
+{{- $ic := .Values.interception | default dict }}
+{{- if or $ic.enabled $mpw.enabled }}
+{{- if and $ic.enabled (not .Values.csi.enabled) }}{{ fail "interception.enabled needs csi.enabled: it injects into pods that mount the chart's DAOS CSI volumes" }}{{ end }}
 {{- if and $mpw.enabled (not .Values.csi.enabled) }}{{ fail "csi.mountPropagationWebhook.enabled needs csi.enabled: it changes pods that mount the chart's DAOS CSI volumes" }}{{ end }}
 # Pod webhooks: interception (doc/plans/2026-11-19-client-interception.md) and mount propagation
 # (daos-csi ADR-csi-002 §4). The operator creates the serving certificate in Secret
@@ -32,14 +33,14 @@ metadata:
   labels:
     {{- include "daos-operator.labels" . | nindent 4 }}
 webhooks:
-  {{- if .Values.interception.enabled }}
+  {{- if $ic.enabled }}
   - name: interception.daos.gluesys.com
     admissionReviewVersions: [v1]
     sideEffects: None
     # a pod without interception still works on dfuse: never block pod creation
     failurePolicy: Ignore
     reinvocationPolicy: Never
-    timeoutSeconds: {{ .Values.interception.timeoutSeconds }}
+    timeoutSeconds: {{ $ic.timeoutSeconds }}
     clientConfig:
       service:
         name: {{ include "daos-operator.fullname" . }}-webhook
@@ -59,7 +60,7 @@ webhooks:
           values:
             - {{ .Release.Namespace }}
             - kube-system
-            {{- range .Values.interception.excludeNamespaces }}
+            {{- range $ic.excludeNamespaces }}
             - {{ . }}
             {{- end }}
   {{- end }}

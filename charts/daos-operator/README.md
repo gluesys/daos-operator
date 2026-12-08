@@ -90,8 +90,17 @@ then upgrade the release:
 helm pull oci://<registry>/charts/daos-operator --version <new> --untar -d /tmp/daos-operator-<new>
 kubectl apply --server-side --force-conflicts -f /tmp/daos-operator-<new>/daos-operator/crds/
 helm upgrade daos-operator oci://<registry>/charts/daos-operator \
-  --version <new> --namespace daos-system --reuse-values
+  --version <new> --namespace daos-system --reset-then-reuse-values
 ```
+
+Use `--reset-then-reuse-values` (Helm 3.14 or later), or pass your full values file with
+`-f`. `--reuse-values` takes the previous release's values in place of the new chart's
+defaults, so the maps the new chart added are missing. The templates allow for that from
+chart 0.3.0 on, but from 0.2.1 the upgrade fails to render (`nil pointer evaluating
+interface {}.enabled` at `.Values.metrics.enabled`). `--reset-then-reuse-values` starts
+from the new chart's defaults and keeps only the values you set. Either way a value you
+set is kept, image tags included: if you pinned `image.tag`, `hostprep.defaultImage` or
+`csi.image.tag`, set them to the new release too, or the old images stay.
 
 Skipping the CRD step loses the new fields, and how depends on how the change is
 applied. A client-side merge patch (Helm 3, Helm 4 upgrading a release Helm 3

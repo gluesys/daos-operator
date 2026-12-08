@@ -276,9 +276,11 @@ print(" ".join(sorted("%s=%s" % (d["metadata"]["name"], d["spec"]["template"]["s
     else echo "FAIL  mountPropagationWebhook alone did not render its entry, flag and port"; fail=1; fi
     # an upgrade with --reuse-values keeps old values without these maps: still renders, quota on,
     # no mount propagation webhook, interception as configured
-    for icp in false true; do
+    # (interception null: a release from before the interception map, e.g. an internal 0.2.1 build)
+    for icp in false true null; do
+        if [ $icp = null ]; then ic=(--set interception=null); else ic=(--set interception.enabled=$icp); fi
         res=$(helm template daos-operator "$chart" -n daos-system -f "$chart/ci/csi-mountpod-values.yaml" \
-            --set csi.mountPropagationWebhook=null --set criticalPodQuota=null --set interception.enabled=$icp 2>&1) && rc=0 || rc=$?
+            --set csi.mountPropagationWebhook=null --set criticalPodQuota=null "${ic[@]}" 2>&1) && rc=0 || rc=$?
         wh=$(grep -c -e 'name: interception.daos.gluesys.com' -e 'name: mount-propagation.daos.gluesys.com' <<<"$res" || true)
         want_wh=0; [ $icp = true ] && want_wh=1
         if [ $rc -eq 0 ] && [ "$wh" = "$want_wh" ] && ! grep -q -e '- --mount-propagation$' <<<"$res" \
