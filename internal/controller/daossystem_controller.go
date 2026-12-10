@@ -479,7 +479,9 @@ func (r *DaosSystemReconciler) Reconcile(ctx context.Context, req ctrl.Request) 
 	}
 	requeue = minRequeue(requeue, restartRequeue)
 
-	// 9. Ready = every rendered server up, formatted, all ranks joined
+	// 9. Ready = every rendered server up, formatted, all ranks joined. Ranks retired by an
+	// administrator (see setEnginesCondition) stay in the member list and are not waited for.
+	ranksWanted := status.RanksTotal - retiredRanks(&status)
 	switch {
 	case !serverEnabled(sys):
 		setCond(&status, daosv1alpha1.ConditionReady, metav1.ConditionFalse, "ServersDisabled", "spec.server.enabled=false")
@@ -492,13 +494,13 @@ func (r *DaosSystemReconciler) Reconcile(ctx context.Context, req ctrl.Request) 
 	case enginesReason(&status) == "StaleMembers":
 		setCond(&status, daosv1alpha1.ConditionReady, metav1.ConditionFalse, "StaleMembers",
 			fmt.Sprintf("%d ranks joined, but some are left from an earlier install on nodes without a server pod; see condition EnginesReady", status.RanksJoined))
-	case status.RanksTotal > 0 && status.RanksJoined == status.RanksTotal && enginesDown(&status):
+	case ranksWanted > 0 && status.RanksJoined == ranksWanted && enginesDown(&status):
 		// every rank DAOS knows joined, but an engine never registered: counting ranks alone
 		// read this as Ready with half the engines gone (mixed-2engine, 2026-10-05)
 		setCond(&status, daosv1alpha1.ConditionReady, metav1.ConditionFalse, "EnginesDown",
 			fmt.Sprintf("%d ranks joined, but not every engine registered; see condition EnginesReady", status.RanksJoined))
-	case status.RanksTotal == 0 || status.RanksJoined < status.RanksTotal:
-		msg := fmt.Sprintf("%d/%d ranks joined", status.RanksJoined, status.RanksTotal)
+	case ranksWanted <= 0 || status.RanksJoined < ranksWanted:
+		msg := fmt.Sprintf("%d/%d ranks joined", status.RanksJoined, ranksWanted)
 		if c := findCond(&status, daosv1alpha1.ConditionEnginesReady); c != nil && c.Status == metav1.ConditionFalse {
 			msg += "; see condition EnginesReady: server pods are up but engines are not"
 		}
@@ -517,6 +519,15 @@ func (r *DaosSystemReconciler) Reconcile(ctx context.Context, req ctrl.Request) 
 // admin commands from the nodes that match the selector.
 func external(sys *daosv1alpha1.DaosSystem) bool {
 	return len(sys.Spec.ExternalMsReplicas) > 0
+}
+
+// jobNodeSelector is where the dmg and daos Jobs of a system run: spec.jobNodeSelector
+// when set, else the storage nodes.
+func jobNodeSelector(sys *daosv1alpha1.DaosSystem) map[string]string {
+	if len(sys.Spec.JobNodeSelector) > 0 {
+		return sys.Spec.JobNodeSelector
+	}
+	return sys.Spec.NodeSelector
 }
 
 func systemName(sys *daosv1alpha1.DaosSystem) string {

@@ -76,6 +76,12 @@ system:
     # values file that set `nodeSelector: null` to drop the default now gets the default
     # back (unset and null look the same after the merge); write `{}` instead.
     nodeSelector: null
+    # Nodes for the operator's dmg and daos Jobs (membership and pool queries, pool, container
+    # and snapshot operations). Empty means the storage nodes above. Set it where images are
+    # loaded onto the nodes by hand, so that a storage node just added, without the admin and
+    # client images yet, does not get these Jobs (they would sit in ImagePullBackOff). The
+    # nodes must reach the control addresses and the fabric.
+    jobNodeSelector: {}
     msReplicas: 1
     provider: "ofi+verbs;ofi_rxm"
     nrHugepages: 8192

@@ -71,9 +71,17 @@ func setEnginesCondition(sys *daosv1alpha1.DaosSystem, status *daosv1alpha1.Daos
 			served[nc.Node] = true
 		}
 	}
-	var stale []string
+	// A rank a human excluded (dmg system exclude) on a node that has no server any more
+	// is a retired one: DAOS 2.8 has no command that removes a member, so it stays in the
+	// list for good. It cannot be the trap above (an AdminExcluded rank is refused when it
+	// tries to join and is left out of pool operations), so it is named, not counted.
+	var stale, retired []string
 	for _, r := range status.Ranks {
-		if !served[r.Node] {
+		switch {
+		case served[r.Node]:
+		case r.State == memberAdminExcluded:
+			retired = append(retired, fmt.Sprintf("rank %d at %s", r.Rank, r.Node))
+		default:
 			stale = append(stale, fmt.Sprintf("rank %d at %s (%s)", r.Rank, r.Node, r.State))
 		}
 	}
@@ -113,5 +121,27 @@ func setEnginesCondition(sys *daosv1alpha1.DaosSystem, status *daosv1alpha1.Daos
 		setCond(status, daosv1alpha1.ConditionEnginesReady, metav1.ConditionFalse, "EnginesDown", strings.Join(down, "; ")+"; "+engineDownHint)
 		return
 	}
-	setCond(status, daosv1alpha1.ConditionEnginesReady, metav1.ConditionTrue, "AllJoined", fmt.Sprintf("%d/%d engine(s) joined on %d node(s)", total, want*nodes, nodes))
+	msg := fmt.Sprintf("%d/%d engine(s) joined on %d node(s)", total, want*nodes, nodes)
+	if len(retired) > 0 {
+		msg += "; not counted, excluded by an administrator on a node without a server pod: " + strings.Join(retired, ", ")
+	}
+	setCond(status, daosv1alpha1.ConditionEnginesReady, metav1.ConditionTrue, "AllJoined", msg)
+}
+
+// retiredRanks counts the ranks setEnginesCondition leaves out: excluded by an
+// administrator, on a node where this DaosSystem runs no server.
+func retiredRanks(status *daosv1alpha1.DaosSystemStatus) int32 {
+	served := map[string]bool{}
+	for _, nc := range status.NodeConfigs {
+		if nc.Workload != "" {
+			served[nc.Node] = true
+		}
+	}
+	var n int32
+	for _, r := range status.Ranks {
+		if !served[r.Node] && r.State == memberAdminExcluded {
+			n++
+		}
+	}
+	return n
 }

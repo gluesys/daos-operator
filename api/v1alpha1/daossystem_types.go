@@ -389,6 +389,13 @@ type DaosSystemSpec struct {
 	// NodeSelector picks storage nodes. Required for dedicated placement.
 	NodeSelector map[string]string   `json:"nodeSelector,omitempty"`
 	Tolerations  []corev1.Toleration `json:"tolerations,omitempty"`
+	// JobNodeSelector picks the nodes for the operator's dmg and daos Jobs (membership
+	// and pool queries, pool, container and snapshot operations). Default: NodeSelector,
+	// the storage nodes. Set it to keep the Jobs off some of them, e.g. where images are
+	// loaded onto the nodes by hand and a storage node just added does not have the admin
+	// and client images yet. The nodes must reach the control addresses and the fabric,
+	// and spec.tolerations must let the Jobs onto them.
+	JobNodeSelector map[string]string `json:"jobNodeSelector,omitempty"`
 	// MsReplicas is the number of management-service replicas (odd). Phase 0
 	// test beds with two hosts run 1 and are therefore not HA.
 	// +kubebuilder:validation:Enum=1;3;5

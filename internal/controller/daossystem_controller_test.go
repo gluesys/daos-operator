@@ -339,6 +339,43 @@ var _ = Describe("DaosSystem Controller", func() {
 		Expect(cond(getSys(), daosv1alpha1.ConditionReady).Status).To(Equal(metav1.ConditionTrue))
 	})
 
+	It("does not wait for ranks an administrator excluded on a node without a server", func() {
+		// DAOS 2.8 cannot remove a member: a node taken out for good (exclude, then the
+		// label and the workload removed) leaves its ranks AdminExcluded in the list
+		f := &fakeDmg{script: map[string]*dmg.Result{"system query -v": {Done: true, Output: `{"response": {"members": [
+		  {"addr": "10.0.0.1:10001", "state": "joined", "rank": 0, "uuid": "u0", "fault_domain": "/n1"},
+		  {"addr": "10.0.0.2:10001", "state": "joined", "rank": 1, "uuid": "u1", "fault_domain": "/n2"},
+		  {"addr": "10.0.0.9:10001", "state": "adminexcluded", "rank": 2, "uuid": "u2", "fault_domain": "/gone"}]}, "error": null, "status": 0}`}}}
+		reconcileWith(f)
+		markServersReady("n1", "n2")
+		reconcileWith(f)
+		sys := getSys()
+		c := cond(sys, daosv1alpha1.ConditionEnginesReady)
+		Expect(c.Status).To(Equal(metav1.ConditionTrue))
+		Expect(c.Reason).To(Equal("AllJoined"))
+		Expect(c.Message).To(ContainSubstring("excluded by an administrator on a node without a server pod: rank 2 at 10.0.0.9"))
+		Expect(sys.Status.RanksTotal).To(Equal(int32(3)), "status still mirrors dmg")
+		r := cond(sys, daosv1alpha1.ConditionReady)
+		Expect(r.Status).To(Equal(metav1.ConditionTrue))
+		Expect(r.Message).To(Equal("2 ranks joined"))
+
+		By("a rank excluded on a node that still runs a server is still waited for")
+		f.set("system query -v", &dmg.Result{Done: true, Output: `{"response": {"members": [
+		  {"addr": "10.0.0.1:10001", "state": "joined", "rank": 0, "uuid": "u0", "fault_domain": "/n1"},
+		  {"addr": "10.0.0.2:10001", "state": "adminexcluded", "rank": 1, "uuid": "u1", "fault_domain": "/n2"}]}, "error": null, "status": 0}`})
+		reconcileWith(f)
+		sys = getSys()
+		Expect(cond(sys, daosv1alpha1.ConditionEnginesReady).Reason).To(Equal("EnginesDown"))
+		Expect(cond(sys, daosv1alpha1.ConditionReady).Status).To(Equal(metav1.ConditionFalse))
+	})
+
+	It("runs the dmg Jobs on spec.jobNodeSelector when it is set", func() {
+		sys := &daosv1alpha1.DaosSystem{Spec: daosv1alpha1.DaosSystemSpec{NodeSelector: map[string]string{"role": "storage"}}}
+		Expect(jobNodeSelector(sys)).To(Equal(map[string]string{"role": "storage"}))
+		sys.Spec.JobNodeSelector = map[string]string{"kubernetes.io/hostname": "n1"}
+		Expect(jobNodeSelector(sys)).To(Equal(map[string]string{"kubernetes.io/hostname": "n1"}))
+	})
+
 	It("starts an engine that died under a Ready server pod, a bounded number of times (§13 #24)", func() {
 		resetEngineRestarts()
 		savedGrace, savedInterval := engineRestartGrace, engineRestartInterval

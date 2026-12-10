@@ -52,6 +52,9 @@ const (
 	memberJoined       = "joined"
 	memberUnresponsive = "unresponsive"
 	memberAwaitFormat  = "awaitformat"
+	// memberAdminExcluded is what `dmg system exclude` leaves; such a rank is refused when
+	// it tries to join until `dmg system clear-exclude`
+	memberAdminExcluded = "adminexcluded"
 )
 
 // +kubebuilder:rbac:groups=batch,resources=jobs,verbs=get;list;watch;create;delete
@@ -98,7 +101,7 @@ func (r *DaosSystemReconciler) runDmgThen(ctx context.Context, sys *daosv1alpha1
 		Then:             then,
 		// only the membership query runs two commands; see membershipQueryTimeout
 		FirstTimeoutSeconds: firstTimeout(then),
-		NodeSelector:        sys.Spec.NodeSelector,
+		NodeSelector:        jobNodeSelector(sys),
 		Tolerations:         sys.Spec.Tolerations,
 		ImagePullSecrets:    sys.Spec.ImagePullSecrets,
 		Labels:              map[string]string{daosv1alpha1.LabelSystem: sys.Name},

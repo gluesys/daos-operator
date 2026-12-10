@@ -507,6 +507,17 @@ spec:
                 - agent
                 - server
                 type: object
+              jobNodeSelector:
+                additionalProperties:
+                  type: string
+                description: |-
+                  JobNodeSelector picks the nodes for the operator's dmg and daos Jobs (membership
+                  and pool queries, pool, container and snapshot operations). Default: NodeSelector,
+                  the storage nodes. Set it to keep the Jobs off some of them, e.g. where images are
+                  loaded onto the nodes by hand and a storage node just added does not have the admin
+                  and client images yet. The nodes must reach the control addresses and the fabric,
+                  and spec.tolerations must let the Jobs onto them.
+                type: object
               msReplicas:
                 default: 3
                 description: |-
