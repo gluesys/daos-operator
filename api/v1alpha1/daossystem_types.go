@@ -383,8 +383,9 @@ type DaosSystemSpec struct {
 	// client (agent) and admin (control) configuration from these addresses,
 	// mirrors membership, and runs pool/container/rank operations as Jobs.
 	// Use it when DAOS runs on bare metal and Kubernetes only consumes it.
-	// The Jobs still run on nodes matching NodeSelector, so those nodes must be
-	// able to reach these addresses and the fabric.
+	// The Jobs still run on nodes matching JobNodeSelector (else NodeSelector), so
+	// those nodes must be able to reach these addresses and the fabric; one such
+	// node is all an external system needs.
 	ExternalMsReplicas []string `json:"externalMsReplicas,omitempty"`
 	// NodeSelector picks storage nodes. Required for dedicated placement.
 	NodeSelector map[string]string   `json:"nodeSelector,omitempty"`
