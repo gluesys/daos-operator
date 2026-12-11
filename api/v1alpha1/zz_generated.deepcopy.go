@@ -799,6 +799,13 @@ func (in *DaosSystemSpec) DeepCopyInto(out *DaosSystemSpec) {
 			(*in)[i].DeepCopyInto(&(*out)[i])
 		}
 	}
+	if in.JobNodeSelector != nil {
+		in, out := &in.JobNodeSelector, &out.JobNodeSelector
+		*out = make(map[string]string, len(*in))
+		for key, val := range *in {
+			(*out)[key] = val
+		}
+	}
 	if in.NrHugepages != nil {
 		in, out := &in.NrHugepages, &out.NrHugepages
 		*out = new(int32)

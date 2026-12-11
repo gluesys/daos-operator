@@ -18,13 +18,20 @@ limitations under the License.
 package controller
 
 import (
+	"context"
 	"fmt"
 	"sort"
 	"strings"
 
+	appsv1 "k8s.io/api/apps/v1"
+	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/types"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	daosv1alpha1 "github.com/gluesys/daos-operator/api/v1alpha1"
+	"github.com/gluesys/daos-operator/internal/discovery"
 )
 
 // engineDownHint is where the cause of a dead engine is: daos_server keeps running and the
@@ -48,7 +55,10 @@ func membershipKnown(status *daosv1alpha1.DaosSystemStatus) bool {
 
 // setEnginesCondition compares, per node with a Ready server pod, the engines the spec runs
 // there with the ranks that joined from that node.
-func setEnginesCondition(sys *daosv1alpha1.DaosSystem, status *daosv1alpha1.DaosSystemStatus, serversAllReady bool) {
+//
+// leftover names, by node name and control address, the server workloads this DaosSystem
+// still has on nodes that left the nodeSelector (leftoverServers).
+func setEnginesCondition(sys *daosv1alpha1.DaosSystem, status *daosv1alpha1.DaosSystemStatus, serversAllReady bool, leftover map[string]string) {
 	switch {
 	case !serverEnabled(sys):
 		setCond(status, daosv1alpha1.ConditionEnginesReady, metav1.ConditionFalse, "ServersDisabled", "spec.server.enabled=false")
@@ -71,15 +81,33 @@ func setEnginesCondition(sys *daosv1alpha1.DaosSystem, status *daosv1alpha1.Daos
 			served[nc.Node] = true
 		}
 	}
-	var stale []string
+	// A rank a human excluded (dmg system exclude) on a node that has no server any more
+	// is a retired one: DAOS 2.8 has no command that removes a member, so it stays in the
+	// list for good. It cannot be the trap above (an AdminExcluded rank is refused when it
+	// tries to join and is left out of pool operations), so it is named, not counted.
+	// While that node still carries a server workload of this system the removal is not
+	// finished (the operator never deletes a workload on its own): say so instead.
+	var stale, retired, unfinished []string
 	for _, r := range status.Ranks {
-		if !served[r.Node] {
+		switch {
+		case served[r.Node]:
+		case r.State == memberAdminExcluded && leftover[r.Node] != "":
+			unfinished = append(unfinished, fmt.Sprintf("rank %d at %s (StatefulSet %s)", r.Rank, r.Node, leftover[r.Node]))
+		case r.State == memberAdminExcluded:
+			retired = append(retired, fmt.Sprintf("rank %d at %s", r.Rank, r.Node))
+		default:
 			stale = append(stale, fmt.Sprintf("rank %d at %s (%s)", r.Rank, r.Node, r.State))
 		}
 	}
 	if len(stale) > 0 {
 		setCond(status, daosv1alpha1.ConditionEnginesReady, metav1.ConditionFalse, "StaleMembers",
 			strings.Join(stale, ", ")+": the management service lists these ranks but no server pod of this system runs there; "+staleMembersHint)
+		return
+	}
+	if len(unfinished) > 0 {
+		setCond(status, daosv1alpha1.ConditionEnginesReady, metav1.ConditionFalse, "ExcludedServerRemains",
+			strings.Join(unfinished, ", ")+": excluded by an administrator on a node that left spec.nodeSelector, but the server "+
+				"workload of this system is still there. Delete that StatefulSet to finish removing the node, or label the node again")
 		return
 	}
 	want := len(sys.Spec.Engines)
@@ -113,5 +141,67 @@ func setEnginesCondition(sys *daosv1alpha1.DaosSystem, status *daosv1alpha1.Daos
 		setCond(status, daosv1alpha1.ConditionEnginesReady, metav1.ConditionFalse, "EnginesDown", strings.Join(down, "; ")+"; "+engineDownHint)
 		return
 	}
-	setCond(status, daosv1alpha1.ConditionEnginesReady, metav1.ConditionTrue, "AllJoined", fmt.Sprintf("%d/%d engine(s) joined on %d node(s)", total, want*nodes, nodes))
+	msg := fmt.Sprintf("%d/%d engine(s) joined on %d node(s)", total, want*nodes, nodes)
+	if len(retired) > 0 {
+		msg += "; not counted, excluded by an administrator on a node without a server pod: " + strings.Join(retired, ", ")
+	}
+	setCond(status, daosv1alpha1.ConditionEnginesReady, metav1.ConditionTrue, "AllJoined", msg)
+}
+
+// retiredRanks counts the ranks setEnginesCondition leaves out: excluded by an
+// administrator, on a node where this DaosSystem has no server workload.
+func retiredRanks(status *daosv1alpha1.DaosSystemStatus, leftover map[string]string) int32 {
+	served := map[string]bool{}
+	for _, nc := range status.NodeConfigs {
+		if nc.Workload != "" {
+			served[nc.Node] = true
+		}
+	}
+	var n int32
+	for _, r := range status.Ranks {
+		if !served[r.Node] && r.State == memberAdminExcluded && leftover[r.Node] == "" {
+			n++
+		}
+	}
+	return n
+}
+
+// leftoverServers lists the server workloads of this system on nodes it no longer
+// selects, keyed by node name and by the node's control address (a rank on a node
+// outside the selector is known by its address only). The operator keeps such a
+// workload until a human deletes it (daossystem_server.go).
+func (r *DaosSystemReconciler) leftoverServers(ctx context.Context, sys *daosv1alpha1.DaosSystem, ns string, status *daosv1alpha1.DaosSystemStatus) (map[string]string, error) {
+	stss := &appsv1.StatefulSetList{}
+	if err := r.List(ctx, stss, client.InNamespace(ns), client.MatchingLabels{daosv1alpha1.LabelSystem: sys.Name}); err != nil {
+		return nil, err
+	}
+	served := map[string]bool{}
+	for _, nc := range status.NodeConfigs {
+		if nc.Workload != "" {
+			served[nc.Node] = true
+		}
+	}
+	out := map[string]string{}
+	for _, sts := range stss.Items {
+		// the role is on the selector, not on the object (ensureServer)
+		if sts.Spec.Selector == nil || sts.Spec.Selector.MatchLabels[daosv1alpha1.LabelRole] != "server" {
+			continue
+		}
+		node := sts.Spec.Selector.MatchLabels[daosv1alpha1.LabelNode]
+		if node == "" || served[node] {
+			continue
+		}
+		out[node] = sts.Name
+		n := &corev1.Node{}
+		if err := r.Get(ctx, types.NamespacedName{Name: node}, n); err != nil {
+			if apierrors.IsNotFound(err) {
+				continue
+			}
+			return nil, err
+		}
+		if addr := discovery.FromNode(n).ControlAddr; addr != "" {
+			out[addr] = sts.Name
+		}
+	}
+	return out, nil
 }
