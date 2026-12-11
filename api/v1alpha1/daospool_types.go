@@ -94,7 +94,7 @@ type DaosPoolSpec struct {
 	// memory file (RAM). The DAOS default is 100, which makes the RAM the hard
 	// ceiling on pool size -- on a box with 34 GiB of memory file per engine
 	// that caps the pool near 1 TiB no matter how much data-tier capacity the
-	// HDDs have (2026-09-28, da1~3). Lowering it trades metadata cache for
+	// HDDs have (2026-09-28, IB HDD cluster). Lowering it trades metadata cache for
 	// addressable capacity. Only meaningful on MD-on-SSD systems.
 	// +kubebuilder:validation:Minimum=1
 	// +kubebuilder:validation:Maximum=100
@@ -105,7 +105,7 @@ type DaosPoolSpec struct {
 	// served degraded (redundancy ec), and nothing in the data path stalls.
 	// It fixes rd_fac, and for redundancy none pins self_heal to none so DAOS
 	// never excludes a rank of this pool (an rd_fac 0 pool would lose that
-	// rank's data and need a reintegrate). See FlexA Hub 1f09478a §5, §6.2.
+	// rank's data and need a reintegrate). See doc/deploy-gpu-k8s.md §3.1a.
 	// It cannot change once the pool exists.
 	// +kubebuilder:validation:Enum=kvcache
 	Profile string `json:"profile,omitempty"`

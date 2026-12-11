@@ -604,12 +604,13 @@ annotations rather than the chart: `daos.gluesys.com/fabric-iface`,
 
 ## What has been measured
 
-On four physical nodes (32 cores, 62 GB, 100 Gb InfiniBand, one NVMe for
-`[wal, meta]` and eight SAS disks for `[data]`) plus one GPU node:
+On three physical server nodes (32 cores, 62 GB, 100 Gb InfiniBand, one NVMe for
+`[wal, meta]` and eight SAS disks for `[data]`) plus one GPU node. A fourth server
+node was left out because its InfiniBand link was down:
 
 | | |
 |---|---|
-| System | 4 ranks, management service replicated 3× |
+| System | 3 ranks, management service replicated 3× |
 | Fabric | `ofi+verbs` on IPoIB; raw RDMA 11.4 GB/s between server and client |
 | dfuse from the GPU node | 587 MB/s write, 914 MB/s read (1 GiB) |
 | CSI volume | 744 MB/s write (1 GiB) |
@@ -635,7 +636,7 @@ KV-cache workload failed outright: the fabric is not an implementation detail.
   except ADR-005; [`doc/adr/README.md`](doc/adr/README.md) says why
 - [`doc/testbed-*.md`](doc/) — what was run on real hardware and what broke *(Korean)*
 - [`doc/ci-design-2026-10-02.md`](doc/ci-design-2026-10-02.md) — the CI design: a six-VM
-  cluster on ExaCI5 slots 3/4, snapshot-rollback resets, nvme/kdev/mixed profiles, tier
+  cluster, snapshot-rollback resets, nvme/kdev/mixed profiles, tier
   mapping; [`doc/ci-handoff-2026-10-02.md`](doc/ci-handoff-2026-10-02.md) lists the real
   regressions it must catch *(Korean)*
 - [`hack/ci/`](hack/ci/) — the scripts that build and reset that CI cluster

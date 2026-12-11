@@ -38,7 +38,7 @@ type ContainerType string
 //
 // RP_2GX / RP_2G1 place two replicas in two fault domains (= two server
 // nodes). On a single-node system `daos cont create` fails with
-// "grp size (2) is larger than domain nr (1)" (seen on the FlexA test bed,
+// "grp size (2) is larger than domain nr (1)" (seen on a single-node test bed,
 // 2026-09-15): use fileOclass SX / dirOclass S1 and redundancyFactor 0 there.
 // +kubebuilder:validation:XValidation:rule="has(self.restoreFrom) == has(oldSelf.restoreFrom)",message="restoreFrom cannot be added or removed after creation"
 type DaosContainerSpec struct {
