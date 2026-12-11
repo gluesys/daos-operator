@@ -424,7 +424,7 @@ vllm:
   #  # multi-process mode: the in-process connector does not support vLLM's hybrid KV manager.
   #  # lmcacheMode: mp runs the LMCache MP server (DAOS as L2 through libdfs) and vLLM with
   #  # LMCacheMPConnector in the one container (CUDA IPC). The values below are what ran
-  #  # Qwen3.8-27B INT4 on an A100 over IB (moon, 2026-11-13; doc/deploy-gpu-k8s.md §5.6).
+  #  # Qwen3.8-27B INT4 on an A100 over IB (2026-11-13; doc/deploy-gpu-k8s.md §5.6).
   #  - name: qwen38-daos
   #    image: <your-registry>/vllm-lmcache-daos:0.30.0-0.5.5
   #    lmcacheMode: mp               # inprocess (default) | mp; nvidia/custom only, no rankGuard

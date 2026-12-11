@@ -38,8 +38,21 @@ ConfigMap changes (e.g. cache_expiration added for external systems). After the 
 has rewritten it, restart the node plugin:
   kubectl -n {{ .Release.Namespace }} rollout restart ds/daos-csi-node
 {{- end }}
-{{- if not .Values.csi.storageClasses }}
-Create a StorageClass per DaosPool (see charts values csi.storageClasses or daos-csi deploy/storageclass.yaml).
+{{- $poolClasses := list }}
+{{- range .Values.pools }}
+{{- if and (hasKey . "storageClass") (not (kindIs "invalid" .storageClass)) }}
+{{- $poolClasses = append $poolClasses ((.storageClass | default dict).name | default (printf "daos-%s" .name)) }}
+{{- end }}
+{{- end }}
+{{- if $poolClasses }}
+
+StorageClasses created with their pools: {{ join ", " $poolClasses }}
+  kubectl get storageclass {{ join " " $poolClasses }}
+{{- end }}
+{{- if and (not .Values.csi.storageClasses) (not $poolClasses) }}
+
+No StorageClass was created. Give a pools[] entry a storageClass (pool and class together),
+or list classes for existing pools in csi.storageClasses.
 {{- end }}
 {{- end }}
 {{- if not .Values.grafana.dashboard.enabled }}

@@ -67,7 +67,7 @@ type EngineSpec struct {
 	// kdev and file need no VFIO and no IOMMU, which is what makes a small VM
 	// able to run an engine at all. They still go through SPDK and still need
 	// hugepages -- an engine with too few starts and then dies with DER_NOMEM
-	// (2026-09-22, exaci4). They are not a performance configuration and must
+	// (2026-09-22, CI VMs). They are not a performance configuration and must
 	// not be used to measure anything.
 	// +kubebuilder:validation:Enum=nvme;kdev;file
 	// +kubebuilder:default=nvme

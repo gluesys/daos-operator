@@ -17,14 +17,24 @@ what *should* work. A row without a date is not a claim.
 **Rule.** At each chart release, a **verified** row older than 90 days moves to
 *re-check needed* unless it was run again. New rows need a date and evidence.
 
+Where things ran:
+
+| Name | What it is |
+|---|---|
+| lane A | the six-VM CI cluster of doc/ci-design-2026-10-02.md, with InfiniBand VFs; one worker had an NVIDIA A2 passed through until 2026-11-18 |
+| lane B | the smaller CI cluster that runs e2e tier 1 on every main pipeline |
+| IB HDD cluster | four physical nodes (one left out when its InfiniBand link was down), 100 Gb InfiniBand, one NVMe and eight SAS disks each (doc/testbed-da-ib-verbs.md) |
+| GPU cluster | three nodes with A100 GPUs, kubeadm, 100 Gb InfiniBand, DAOS servers on NVMe |
+| A6000 host | one RTX A6000 workstation, no Kubernetes |
+
 ## 1. Storage and client layer (operator, CSI, client agent)
 
 | Kubernetes / runtime | Fabric | DAOS servers | Status | Date | Where · evidence |
 |---|---|---|---|---|---|
-| 1.31.14 / CRI-O 1.31.5 | ofi+tcp | operator pods, kdev and nvme engines, 1–3 ranks | **CI** (e2e tier 1) | every main pipeline (last 2026-11-14, pipeline 66466) | lane B (vdi5 VMs), `test/e2e`, doc/ci-design-2026-10-02.md |
-| 1.31.14 / CRI-O 1.31.5 | ofi+tcp | operator pods | verified | 2026-09-22 | exaci4-2, doc/testbed-k8s-pod-servers.md |
-| 1.31.14 / CRI-O 1.31.5 | ofi+verbs, IB 100G | operator pods, 3 ranks, MS ×3 | verified | 2026-09-28 | da1~da4, doc/testbed-da-ib-verbs.md |
-| 1.32.6 (kubeadm) / containerd 2.2.1, Ubuntu 24.04 | ofi+verbs, IB 100G | operator pods, 2 ranks, MD-on-SSD, NVMe via SPDK | verified | 2026-11-13 | moon (gpu-node1~3), FlexA Hub `3ee2473f` |
+| 1.31.14 / CRI-O 1.31.5 | ofi+tcp | operator pods, kdev and nvme engines, 1–3 ranks | **CI** (e2e tier 1) | every main pipeline (last 2026-11-14, pipeline 66466) | lane B, `test/e2e`, doc/ci-design-2026-10-02.md |
+| 1.31.14 / CRI-O 1.31.5 | ofi+tcp | operator pods | verified | 2026-09-22 | one CI VM, doc/testbed-k8s-pod-servers.md |
+| 1.31.14 / CRI-O 1.31.5 | ofi+verbs, IB 100G | operator pods, 3 ranks, MS ×3 | verified | 2026-09-28 | IB HDD cluster, doc/testbed-da-ib-verbs.md |
+| 1.32.6 (kubeadm) / containerd 2.2.1, Ubuntu 24.04 | ofi+verbs, IB 100G | operator pods, 2 ranks, MD-on-SSD, NVMe via SPDK | verified | 2026-11-13 | GPU cluster |
 | 1.29 · 1.31 · 1.34 | — | — | **CI** (rendered) | every main pipeline | `hack/ci/chart-schema.sh` (kubeconform) |
 | containerd other than 2.2.1 · CRI-O other than 1.31 | any | any | unverified | — | — |
 | managed (EKS · GKE · AKS) | any | external DAOS only | not targeted | — | on-premises GPU clusters are the target; a KV cache across a WAN loses its point. deploy-gpu-k8s §2.3 |
@@ -38,11 +48,11 @@ what *should* work. A row without a date is not a claim.
 | RTX A6000 · device plugin + nvidia-container-toolkit, CRI-O | — (tcp) | in-process · Llama-3.1-8B | verified | 2026-09-27 | deploy-gpu-k8s §2.2, §6; [note A](#a-rtx-a6000-2026-09-27) |
 | H100 NVL · GPU Operator v26.7.1 (`driver.enabled=false`) | `/dev/infiniband` + privileged, RoCE 400G | agent + DAOS pools seen from the GPU pod | verified | 2026-10-01 | [note B](#b-h100--gpu-operator-2026-10-01) |
 | H100 NVL · GPU Operator | RDMA shared device plugin (Network Operator 26.4.2) + `IPC_LOCK` | 64 MiB round trip, 2777 / 12162 MB/s | verified | 2026-10-01 | deploy-gpu-k8s "When the fabric is RDMA" |
-| A100 80GB · device plugin (CDI), containerd 2.2.1 | `/dev/infiniband` + privileged, IB 100G | **MP** · Qwen3.8-27B INT4, hand-written Deployment | verified | 2026-11-13 | moon, Hub `3ee2473f` §4 |
-| RTX A6000 · podman on one host (no Kubernetes), local DAOS 4 ranks | — | **MP** + MTP 3 · Qwen3.8-27B, FP8 KV, chunk 1600, moon's arguments | verified (restored = cold, 96/96) | 2026-11-15 | cxl2; [note C](#c-mtp--lmcache-mp-2026-11-15) |
+| A100 80GB · device plugin (CDI), containerd 2.2.1 | `/dev/infiniband` + privileged, IB 100G | **MP** · Qwen3.8-27B INT4, hand-written Deployment | verified | 2026-11-13 | GPU cluster |
+| RTX A6000 · podman on one host (no Kubernetes), local DAOS 4 ranks | — | **MP** + MTP 3 · Qwen3.8-27B, FP8 KV, chunk 1600, the GPU cluster's arguments | verified (restored = cold, 96/96) | 2026-11-15 | A6000 host; [note C](#c-mtp--lmcache-mp-2026-11-15) |
 | NVIDIA A2 · device plugin + nvidia-container-toolkit, CRI-O | `/dev/infiniband` + privileged, ofi+verbs | **MP via the chart** (`lmcacheMode: mp`) · Qwen2.5-1.5B (not hybrid) | verified | 2026-11-15 | lane A; [note D](#d-chart-mp-mode-on-a-gpu-2026-11-15) |
 | NVIDIA A2 · GPU Operator v26.7.1 (host driver and toolkit), CRI-O | — (tcp) | **MP via the chart, hybrid model** · Qwen3.5-4B (GDN + full attention), bf16, chunk 528 | verified | 2026-11-17 | lane A; [note G](#g-chart-mp-mode-with-a-hybrid-model-2026-11-17) |
-| any | any | MP via the chart, Qwen3.8-27B | rendered (+ launcher test) | 2026-11-14 | `hack/ci/chart-schema.sh`; moon runs it with a hand-written Deployment |
+| any | any | MP via the chart, Qwen3.8-27B | rendered (+ launcher test) | 2026-11-14 | `hack/ci/chart-schema.sh`; the GPU cluster runs it with a hand-written Deployment |
 | Rebellions NPU · `accelerator: rbln` | any | in-process (lmcache-rbln) | rendered | 2026-10-13 | chart 0.1.6 |
 | NVIDIA A2 · GPU Operator v26.7.1 (`driver.enabled=false`, `toolkit.enabled=false`: toolkit on the host), CRI-O, **DAOS server on the same node** (NVMe via SPDK, hugepages) | — (tcp) | **MP via the chart** · Qwen2.5-1.5B, restored from DAOS after a restart | verified | 2026-11-17 | lane A; [note F](#f-gpu-operator-next-to-a-daos-server-2026-11-17) |
 | GPU Operator managing the NIC driver (MOFED/DOCA) | any | any | unverified | — | touches the NIC driver the DAOS client uses; needs its own test |
@@ -51,8 +61,8 @@ what *should* work. A row without a date is not a claim.
 
 | Image | Tag used |
 |---|---|
-| DAOS servers / agent / admin / client | `2.8.0-20261110-gc1645462` (lane B, moon) |
-| vllm-lmcache-daos | `0.30.0-0.5.5-20260927` (A6000), `0.30.0-0.5.5-20261028` (moon, 2026-11-13), `0.32.0-0.5.6-20261114` (moon from 2026-11-14, note C) |
+| DAOS servers / agent / admin / client | `2.8.0-20261110-gc1645462` (lane B, GPU cluster) |
+| vllm-lmcache-daos | `0.30.0-0.5.5-20260927` (A6000), `0.30.0-0.5.5-20261028` (GPU cluster, 2026-11-13), `0.32.0-0.5.6-20261114` (GPU cluster from 2026-11-14, note C) |
 
 
 ## 4. GPU schedulers (AI data centre, multi-tenant GPU clusters)
@@ -63,7 +73,7 @@ depends on whether the scheduler launches Kubernetes pods.
 
 | Scheduler | How DAOS is attached | Status | Date | Where · evidence |
 |---|---|---|---|---|
-| Kubernetes-native: Kueue, KAI Scheduler (Run:ai), Volcano | jobs are ordinary pods, so the same path as section 2 (GPU node and serving): the per-node agent, CSI PVs, `vllm.services[]` | unverified | — | moon runs Kubeflow with Kueue, and the DAOS KV-cache runs of 2026-11-13 shared that cluster; whether they were admitted through a Kueue queue was not recorded |
+| Kubernetes-native: Kueue, KAI Scheduler (Run:ai), Volcano | jobs are ordinary pods, so the same path as section 2 (GPU node and serving): the per-node agent, CSI PVs, `vllm.services[]` | unverified | — | the GPU cluster runs Kubeflow with Kueue, and the DAOS KV-cache runs of 2026-11-13 shared that cluster; whether they were admitted through a Kueue queue was not recorded |
 | Backend.AI (Lablup) | its own manager and agents start the containers and bind-mount vfolders from a host path (its Kubernetes agent too), so CSI is not on that path. DAOS reaches it as a host-path dfuse mount (`hostMounts[]`, doc/host-mount.md) on the storage-proxy and agent nodes, with the stock `vfs` backend or the `daos` backend plugin on top | unverified | — | issue #6. Run so far (2026-11-27, RTX A6000 node + 4 ranks, DAOS 2.8.0): the storage-proxy 26.9.8 contract tests pass on dfuse, and the `hostMounts[]` mount with its loss and recovery (doc/host-mount.md §6). No Backend.AI manager or agent was run |
 
 ## 5. Notes on the verified rows
@@ -87,9 +97,9 @@ leaves a custom CRI-O storage root (deploy-gpu-k8s §5.2) alone.
 ### C. MTP + LMCache MP, 2026-11-15
 
 The question was whether a reply restored from the cache matches the cold reply when MTP is on.
-The image and arguments were moon's (`vllm-lmcache-daos:0.32.0-0.5.6-20261114`, FLASHINFER, FP8
+The image and arguments were the GPU cluster's (`vllm-lmcache-daos:0.32.0-0.5.6-20261114`, FLASHINFER, FP8
 KV, MTP 3, chunk 1600, `--separate-object-groups`), with `--max-model-len 40000` to fit 48 GB, on
-an RTX A6000 (sm_86; moon is sm_80). Greedy replies to prompts of 4321, 16321 and 32321 random
+an RTX A6000 (sm_86; the GPU cluster's A100 is sm_80). Greedy replies to prompts of 4321, 16321 and 32321 random
 words, a Korean document question, a needle and a code question were compared byte for byte: one
 cold reply against two GPU hits and six alternating storage and GPU hits. The storage hits read
 from DAOS L2. MTP on, chunk 1600: 48/48 equal. MTP off, chunk 1568: 48/48 equal. MTP off with
@@ -134,7 +144,7 @@ masquerade on the client node and `rp_filter=2` on both nodes, `daos pool query`
 
 ### F. GPU Operator next to a DAOS server, 2026-11-17
 
-Lane A, node exaci5-4a: Kubernetes 1.31.14 / CRI-O 1.31.5 on EL8 (cgroup v1, `cgroupfs`), NVIDIA A2,
+Lane A, one GPU node: Kubernetes 1.31.14 / CRI-O 1.31.5 on EL8 (cgroup v1, `cgroupfs`), NVIDIA A2,
 host driver 610.57.04 and nvidia-container-toolkit 1.20.2. GPU Operator v26.7.1 with
 `driver.enabled=false`. On the same node: one DAOS engine (`nvme-1rank`: two NVMe bound to
 `uio_pci_generic` for SPDK, 2 MiB hugepages, hostNetwork, privileged), the client agent and the
@@ -171,14 +181,14 @@ and the text was the same as the cold replies (2/2).
 ## 6. Adding a row
 
 Add a row when something is brought up in a new combination, or when an existing row is
-run again (then update its date). Link the evidence: a pipeline, a testbed note in `doc/`,
-or a Hub document. Keep the columns. A new dimension needs a reason that a real
+run again (then update its date). Link the evidence: a pipeline or a testbed note in `doc/`.
+Name the place by the table at the top, not by host name. Keep the columns. A new dimension needs a reason that a real
 environment differs on it.
 
 ### H. Pod-network agent over RDMA, 2026-11-18
 
-Lane A, as in note E but DAOS 1 rank on `ofi+verbs;ofi_rxm` over `ib0` (IPoIB, 10.10.36.0/24),
-operator 83095295. The agent ran on exaci5-4b with `hostNetwork: false` and
+Lane A, as in note E but DAOS 1 rank on `ofi+verbs;ofi_rxm` over `ib0` (IPoIB),
+operator 83095295. The agent ran on another node with `hostNetwork: false` and
 `includeFabricIfaces: [ib0, eth0]`. Two client pods on the same node: an ordinary one, and one
 with `/dev/infiniband` mounted and `privileged: true`.
 

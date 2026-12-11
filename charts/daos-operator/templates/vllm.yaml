@@ -54,7 +54,7 @@ LMCacheMPConnector, in the one container -- vLLM hands the server its KV
 buffers over CUDA IPC, and a second container would need a GPU of its own.
 Hybrid-attention models (Qwen3.5/3.8: linear GDN + full attention) start only
 this way; the in-process connector does not support vLLM's hybrid KV manager
-(moon, 2026-11-13). Settings come from .mp, not from an LMCache config file.
+(2026-11-13). Settings come from .mp, not from an LMCache config file.
 The MP adapter reads the container through DFS, so it wants a POSIX container
 and does not use the rank guard.
 */}}
