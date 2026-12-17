@@ -26,46 +26,51 @@ import (
 	daosv1alpha1 "github.com/gluesys/daos-operator/api/v1alpha1"
 )
 
-func TestOutageWarnDue(t *testing.T) {
+func TestOutageCheck(t *testing.T) {
 	resetOutageWarnings()
 	t.Cleanup(resetOutageWarnings)
 	t0 := time.Date(2026, 12, 17, 0, 18, 0, 0, time.UTC)
 	at := func(m int) time.Time { return t0.Add(time.Duration(m) * time.Minute) }
-	if outageWarnDue("pool/p", t0, at(5), true) {
+	if since, warn := outageCheck("pool/p", t0, true); warn || !since.Equal(t0) {
+		t.Fatal("an outage counts from when it is first seen, and is not warned about at once")
+	}
+	if _, warn := outageCheck("pool/p", at(5), true); warn {
 		t.Fatal("not before outageWarnAfter")
 	}
-	if !outageWarnDue("pool/p", t0, at(10), true) {
+	if since, warn := outageCheck("pool/p", at(10), true); !warn || !since.Equal(t0) {
 		t.Fatal("warn once past outageWarnAfter")
 	}
-	if outageWarnDue("pool/p", t0, at(30), true) {
+	if _, warn := outageCheck("pool/p", at(30), true); warn {
 		t.Fatal("not again inside outageWarnEvery")
 	}
-	if !outageWarnDue("pool/p", t0, at(40), true) {
+	if _, warn := outageCheck("pool/p", at(40), true); !warn {
 		t.Fatal("again after outageWarnEvery while it lasts (6 h with nothing new on a test bed)")
 	}
-	if outageWarnDue("pool/p", t0, at(41), false) {
+	if _, warn := outageCheck("pool/p", at(41), false); warn {
 		t.Fatal("never while fine")
 	}
-	t1 := at(50)
-	if !outageWarnDue("pool/p", t1, t1.Add(outageWarnAfter), true) {
-		t.Fatal("a new outage is warned about from the start again")
+	if since, warn := outageCheck("pool/p", at(50), true); warn || !since.Equal(at(50)) {
+		t.Fatal("a new outage counts from its own start: a system already not Ready for another reason is not an old outage")
+	}
+	forgetPool("p")
+	if since, _ := outageCheck("pool/p", at(60), true); !since.Equal(at(60)) {
+		t.Fatal("a deleted pool's record is gone")
 	}
 }
 
 func TestPoolUnansweredReadsTheReadyCondition(t *testing.T) {
-	since := metav1.NewTime(time.Date(2026, 12, 17, 0, 18, 0, 0, time.UTC))
 	st := &daosv1alpha1.DaosPoolStatus{Conditions: []metav1.Condition{{Type: daosv1alpha1.ConditionReady, Status: metav1.ConditionUnknown,
-		Reason: "ProbeFailed", Message: "job failed: DeadlineExceeded", LastTransitionTime: since}}}
-	got, reason, _, ok := poolUnanswered(st)
-	if !ok || !got.Equal(since.Time) || reason != "ProbeFailed" {
-		t.Fatalf("a failed probe is an unanswered pool since the condition changed: %v %s %v", got, reason, ok)
+		Reason: "ProbeFailed", Message: "job failed: DeadlineExceeded", LastTransitionTime: metav1.Now()}}}
+	reason, _, ok := poolUnanswered(st)
+	if !ok || reason != "ProbeFailed" {
+		t.Fatalf("a failed probe is an unanswered pool: %s %v", reason, ok)
 	}
 	st.Conditions[0].Reason = "Probing"
-	if _, _, _, ok := poolUnanswered(st); ok {
+	if _, _, ok := poolUnanswered(st); ok {
 		t.Fatal("a query still running is not unanswered")
 	}
 	st.Conditions[0].Status, st.Conditions[0].Reason = metav1.ConditionTrue, "Ready"
-	if _, _, _, ok := poolUnanswered(st); ok {
+	if _, _, ok := poolUnanswered(st); ok {
 		t.Fatal("a Ready pool answers")
 	}
 }

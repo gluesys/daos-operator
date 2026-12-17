@@ -159,9 +159,13 @@ func (r *DaosSystemReconciler) Reconcile(ctx context.Context, req ctrl.Request) 
 		reader = r.APIReader
 	}
 	if err := reader.Get(ctx, req.NamespacedName, sys); err != nil {
+		if apierrors.IsNotFound(err) {
+			forgetSystem(req.Name)
+		}
 		return ctrl.Result{}, client.IgnoreNotFound(err)
 	}
 	if !sys.DeletionTimestamp.IsZero() {
+		forgetSystem(sys.Name)
 		return ctrl.Result{}, nil // owned ConfigMaps are garbage-collected
 	}
 	ns := sys.Spec.Namespace
@@ -526,34 +530,27 @@ func (r *DaosSystemReconciler) Reconcile(ctx context.Context, req ctrl.Request) 
 // outageWarnAfter, again every outageWarnEvery (outage.go).
 func (r *DaosSystemReconciler) noteRanksDown(sys *daosv1alpha1.DaosSystem, st *daosv1alpha1.DaosSystemStatus) {
 	if !sys.DeletionTimestamp.IsZero() {
-		systemRanksDown.DeleteLabelValues(sys.Name)
-		systemRanksDownSeconds.DeleteLabelValues(sys.Name)
-		outageWarnDue("system/"+sys.Name, time.Time{}, time.Time{}, false)
+		forgetSystem(sys.Name)
 		return
 	}
 	// ranks down: not joined, and not taken out on purpose (dmg system stop, admin exclude)
-	n := int32(0)
+	var ranks []string
 	for _, rk := range st.Ranks {
 		if rk.State != memberJoined && rk.State != "adminexcluded" && rk.State != "stopped" {
-			n++
+			ranks = append(ranks, fmt.Sprintf("%d %s on %s", rk.Rank, rk.State, rk.Node))
 		}
 	}
-	since, msg, down := systemNotReadySince(st)
-	down = down && n > 0
+	systemRanksDown.WithLabelValues(sys.Name).Set(float64(len(ranks)))
+	msg, notReady := systemNotReady(st)
+	down := notReady && len(ranks) > 0
 	now := time.Now()
-	systemRanksDown.WithLabelValues(sys.Name).Set(float64(n))
+	since, warn := outageCheck("system/"+sys.Name, now, down)
 	if !down {
 		systemRanksDownSeconds.WithLabelValues(sys.Name).Set(0)
-	} else {
-		systemRanksDownSeconds.WithLabelValues(sys.Name).Set(now.Sub(since).Seconds())
+		return
 	}
-	if outageWarnDue("system/"+sys.Name, since, now, down) {
-		var ranks []string
-		for _, rk := range st.Ranks {
-			if rk.State != memberJoined && rk.State != "adminexcluded" && rk.State != "stopped" {
-				ranks = append(ranks, fmt.Sprintf("%d %s on %s", rk.Rank, rk.State, rk.Node))
-			}
-		}
+	systemRanksDownSeconds.WithLabelValues(sys.Name).Set(now.Sub(since).Seconds())
+	if warn {
 		r.event(sys, corev1.EventTypeWarning, "RanksDown", fmt.Sprintf("ranks not joined for %s (%s): %s. "+
 			"Pools with a pool-service replica on them may have lost their quorum and stopped answering",
 			now.Sub(since).Round(time.Minute), msg, strings.Join(ranks, ", ")))

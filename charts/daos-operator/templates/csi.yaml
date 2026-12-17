@@ -37,9 +37,13 @@
 {{- if and (eq $mm "pod") $mp.drainWait (not .Values.csi.image.tag) (semverCompare "<0.3.2-0" (trimPrefix "v" .Chart.AppVersion)) }}
 {{- fail (printf "csi.mountPod.drainWait needs a daos-csi image with --mount-drain-wait (mount pod stage 2); the default for appVersion %s does not have it: set csi.image.tag, or leave drainWait empty" .Chart.AppVersion) }}
 {{- end }}
-{{- /* --mount-hung-restart came after v0.3.6 */}}
-{{- if and (eq $mm "pod") $mp.hungRestart (not .Values.csi.image.tag) (semverCompare "<0.3.7-0" (trimPrefix "v" .Chart.AppVersion)) }}
-{{- fail (printf "csi.mountPod.hungRestart needs a daos-csi image with --mount-hung-restart (after v0.3.6); the default for appVersion %s does not have it: set csi.image.tag, or leave hungRestart empty" .Chart.AppVersion) }}
+{{- /* --mount-hung-restart came after v0.3.6: an older image, the default one or a pinned
+     csi.image.tag that reads as a version, would exit on the unknown flag. A tag that is no
+     version (a branch build) is taken at its word */}}
+{{- $csiTag := .Values.csi.image.tag | default .Chart.AppVersion | trimPrefix "v" }}
+{{- $csiVer := regexFind "^[0-9]+\\.[0-9]+\\.[0-9]+" $csiTag }}
+{{- if and (eq $mm "pod") $mp.hungRestart $csiVer (semverCompare "<0.3.7-0" $csiVer) }}
+{{- fail (printf "csi.mountPod.hungRestart needs a daos-csi image with --mount-hung-restart (after v0.3.6); image tag %s does not have it: use a newer csi.image.tag, or leave hungRestart empty" $csiTag) }}
 {{- end }}
 {{- /* --mount-safe-to-evict came after v0.3.2; only "false" is passed (the driver's default is true),
      and an older image would exit on it. Judge the tag that is used: the appVersion default or an

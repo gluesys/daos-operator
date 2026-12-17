@@ -99,6 +99,9 @@ type engineRestartTrack struct {
 	// a start DAOS accepted while the rank was excluded: if it is still excluded at the next
 	// attempt, its engine is running and that attempt stops it first
 	bounce bool
+	// this operator stopped the rank (stop, then start): while it stays "stopped" -- the start
+	// did not come through -- it is a candidate, though a stopped rank is otherwise deliberate
+	stoppedByUs bool
 }
 
 // engineRestartJob is the Job in flight for a system.
@@ -123,7 +126,7 @@ func resetEngineRestarts() {
 // engineRestartCandidates lists the ranks whose engine looks dead while its server pod is
 // Ready. Nothing is a candidate while a human rank operation is requested or running (the
 // annotation stays until its Job finished).
-func engineRestartCandidates(sys *daosv1alpha1.DaosSystem, status *daosv1alpha1.DaosSystemStatus) []daosv1alpha1.RankStatus {
+func engineRestartCandidates(sys *daosv1alpha1.DaosSystem, status *daosv1alpha1.DaosSystemStatus, ourStops map[int32]bool) []daosv1alpha1.RankStatus {
 	if !serverEnabled(sys) || !membershipKnown(status) {
 		return nil
 	}
@@ -136,7 +139,7 @@ func engineRestartCandidates(sys *daosv1alpha1.DaosSystem, status *daosv1alpha1.
 	}
 	var out []daosv1alpha1.RankStatus
 	for _, rk := range status.Ranks {
-		if engineRestartStates[rk.State] && ready[rk.Node] {
+		if (engineRestartStates[rk.State] || (rk.State == "stopped" && ourStops[rk.Rank])) && ready[rk.Node] {
 			out = append(out, rk)
 		}
 	}
@@ -150,7 +153,6 @@ func (r *DaosSystemReconciler) reconcileEngineRestart(ctx context.Context, sys *
 		return 0, nil
 	}
 	now := time.Now()
-	cands := engineRestartCandidates(sys, status)
 
 	engineRestartMu.Lock()
 	tracks := engineRestartRanks[sys.Name]
@@ -158,6 +160,17 @@ func (r *DaosSystemReconciler) reconcileEngineRestart(ctx context.Context, sys *
 		tracks = map[int32]*engineRestartTrack{}
 		engineRestartRanks[sys.Name] = tracks
 	}
+	ourStops := map[int32]bool{}
+	for _, rk := range status.Ranks {
+		if t := tracks[rk.Rank]; t != nil && t.stoppedByUs {
+			if rk.State == "stopped" {
+				ourStops[rk.Rank] = true
+			} else {
+				t.stoppedByUs = false
+			}
+		}
+	}
+	cands := engineRestartCandidates(sys, status, ourStops)
 	// a rank that joined (or left the membership) starts over next time it goes down; one that
 	// is only out of the candidates for now -- its pod restarting -- keeps its count
 	stillDown := map[int32]bool{}
@@ -280,14 +293,19 @@ func (r *DaosSystemReconciler) reconcileEngineRestart(ctx context.Context, sys *
 		if t == nil {
 			continue
 		}
+		if job.bounce {
+			// the stop may have gone through even when the start did not
+			t.stoppedByUs = true
+		}
 		switch {
 		case out.unreachable:
-			// DAOS never saw it: not an attempt
+			// DAOS never saw the start: not an attempt
 			if t.tries > 0 {
 				t.tries--
 			}
 		case job.bounce:
 			t.bounce = false
+			t.stoppedByUs = true
 		case out.ok && t.state == "excluded":
 			t.bounce = true
 		}
@@ -298,8 +316,8 @@ func (r *DaosSystemReconciler) reconcileEngineRestart(ctx context.Context, sys *
 		typ, reason = corev1.EventTypeWarning, "EngineRestartFailed"
 	}
 	r.event(sys, typ, reason, out.msg)
-	if out.stuck {
-		if err := r.restartStuckServers(ctx, sys, ns, status, job.ranks); err != nil {
+	if out.stuck != "" {
+		if err := r.restartStuckServers(ctx, sys, ns, status, out.stuck, job.ranks); err != nil {
 			return 0, err
 		}
 	}
@@ -307,14 +325,17 @@ func (r *DaosSystemReconciler) reconcileEngineRestart(ctx context.Context, sys *
 }
 
 // restartStuckServers deletes the server pod of each node whose engines the start could not
-// bring back, when no rank on that node is joined. The StatefulSet recreates the pod.
-func (r *DaosSystemReconciler) restartStuckServers(ctx context.Context, sys *daosv1alpha1.DaosSystem, ns string, status *daosv1alpha1.DaosSystemStatus, ranks string) error {
-	want := parseRankSet(ranks)
+// bring back (ranks), when no rank on that node is joined or was just started without an
+// error (the rest of requested). The StatefulSet recreates the pod.
+func (r *DaosSystemReconciler) restartStuckServers(ctx context.Context, sys *daosv1alpha1.DaosSystem, ns string, status *daosv1alpha1.DaosSystemStatus, ranks, requested string) error {
+	want, asked := parseRankSet(ranks), parseRankSet(requested)
 	stuck, healthy := map[string][]int32{}, map[string]bool{}
 	for _, rk := range status.Ranks {
-		if want[rk.Rank] {
+		switch {
+		case want[rk.Rank]:
 			stuck[rk.Node] = append(stuck[rk.Node], rk.Rank)
-		} else if rk.State == memberJoined {
+		case rk.State == memberJoined, asked[rk.Rank]:
+			// a requested rank whose start reported no error may be joining as we speak
 			healthy[rk.Node] = true
 		}
 	}
@@ -362,9 +383,9 @@ func (r *DaosSystemReconciler) restartStuckServers(ctx context.Context, sys *dao
 type engineStartResult struct {
 	msg string
 	ok  bool
-	// DAOS was reached but did not start the engines: the request timed out or a rank
-	// reported an error
-	stuck bool
+	// the ranks DAOS was reached for but did not start: all of them when the request
+	// timed out, else the ones that reported an error ("" = none)
+	stuck string
 	// dmg did not reach the management service: DAOS never saw the request
 	unreachable bool
 }
@@ -398,20 +419,22 @@ func engineStartOutcome(res *dmg.Result, job engineRestartJob) engineStartResult
 	if env.Error != nil {
 		kind := dmg.Classify(*env.Error)
 		return engineStartResult{msg: fmt.Sprintf("%s: %s%s", cmd, prefix, *env.Error),
-			stuck: strings.Contains(*env.Error, "timed out"), unreachable: kind == dmg.ErrUnreachable}
+			stuck: stuckIf(strings.Contains(*env.Error, "timed out"), job.ranks), unreachable: kind == dmg.ErrUnreachable}
 	}
 	results, err := dmg.RankOp(env)
 	if err != nil {
 		return engineStartResult{msg: fmt.Sprintf("%s: %s%v", cmd, prefix, err)}
 	}
 	var failed []string
+	var failedRanks []int32
 	for _, rr := range results {
 		if rr.Errored {
 			failed = append(failed, fmt.Sprintf("rank %d: %s", rr.Rank, rr.Msg))
+			failedRanks = append(failedRanks, rr.Rank)
 		}
 	}
 	if len(failed) > 0 {
-		return engineStartResult{msg: fmt.Sprintf("%s: %s%s", cmd, prefix, strings.Join(failed, "; ")), stuck: true}
+		return engineStartResult{msg: fmt.Sprintf("%s: %s%s", cmd, prefix, strings.Join(failed, "; ")), stuck: rankList(failedRanks)}
 	}
 	return engineStartResult{ok: true, msg: fmt.Sprintf("%s: %s%d rank result(s), no errors; the next membership query shows whether the engine joined",
 		cmd, prefix, len(results))}
@@ -432,6 +455,13 @@ func noteEngineRestarts(status *daosv1alpha1.DaosSystemStatus, cands []daosv1alp
 	if len(notes) > 0 {
 		c.Message += "; engine start requested by the operator: " + strings.Join(notes, ", ")
 	}
+}
+
+func stuckIf(cond bool, ranks string) string {
+	if cond {
+		return ranks
+	}
+	return ""
 }
 
 func rankList(ranks []int32) string {

@@ -240,6 +240,9 @@ func (r *DaosPoolReconciler) Reconcile(ctx context.Context, req ctrl.Request) (c
 	log := logf.FromContext(ctx)
 	pool := &daosv1alpha1.DaosPool{}
 	if err := r.Get(ctx, req.NamespacedName, pool); err != nil {
+		if apierrors.IsNotFound(err) {
+			forgetPool(req.Name)
+		}
 		return ctrl.Result{}, client.IgnoreNotFound(err)
 	}
 	status := *pool.Status.DeepCopy()
@@ -860,6 +863,7 @@ func (r *DaosPoolReconciler) pollOp(ctx context.Context, pool *daosv1alpha1.Daos
 
 // finalize decides what deletion of the DaosPool means for the DAOS pool.
 func (r *DaosPoolReconciler) finalize(ctx context.Context, pool *daosv1alpha1.DaosPool, sys *daosv1alpha1.DaosSystem, ns string, status daosv1alpha1.DaosPoolStatus) (ctrl.Result, error) {
+	forgetPool(pool.Name) // not probed any more
 	if !controllerutil.ContainsFinalizer(pool, daosv1alpha1.FinalizerPool) {
 		return ctrl.Result{}, nil
 	}
@@ -950,18 +954,18 @@ func (r *DaosPoolReconciler) updateStatus(ctx context.Context, pool *daosv1alpha
 // past outageWarnAfter, again every outageWarnEvery (outage.go).
 func (r *DaosPoolReconciler) noteUnanswered(pool *daosv1alpha1.DaosPool, st *daosv1alpha1.DaosPoolStatus) {
 	if !pool.DeletionTimestamp.IsZero() {
-		poolUnansweredSeconds.DeleteLabelValues(pool.Name)
-		outageWarnDue("pool/"+pool.Name, time.Time{}, time.Time{}, false)
+		forgetPool(pool.Name)
 		return
 	}
-	since, reason, msg, down := poolUnanswered(st)
+	reason, msg, down := poolUnanswered(st)
 	now := time.Now()
+	since, warn := outageCheck("pool/"+pool.Name, now, down)
 	if !down {
 		poolUnansweredSeconds.WithLabelValues(pool.Name).Set(0)
-	} else {
-		poolUnansweredSeconds.WithLabelValues(pool.Name).Set(now.Sub(since).Seconds())
+		return
 	}
-	if outageWarnDue("pool/"+pool.Name, since, now, down) {
+	poolUnansweredSeconds.WithLabelValues(pool.Name).Set(now.Sub(since).Seconds())
+	if warn {
 		r.event(pool, corev1.EventTypeWarning, "PoolUnanswered", fmt.Sprintf("DAOS has not answered the query of pool %s for %s (%s: %s). "+
 			"I/O on it is likely stuck too: check the system's ranks (kubectl get daossystem) and whether the pool service "+
 			"has a quorum (its replicas are in dmg pool query's svc_ranks)", poolLabel(pool), now.Sub(since).Round(time.Minute), reason, msg))

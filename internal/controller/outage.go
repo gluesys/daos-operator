@@ -42,8 +42,10 @@ import (
 //	daos_operator_system_ranks_down{system}       ranks not joined and not stopped or admin-excluded
 //	daos_operator_system_ranks_down_seconds{system}
 //
-// The seconds count from the Ready condition's lastTransitionTime, which a reason change
-// within the same status does not move.
+// The seconds count from when this operator process first saw the outage, not from the
+// Ready condition's lastTransitionTime: a system already not Ready for another reason (a
+// server pod restarting) would otherwise report a rank that just went down as down for hours.
+// An operator restart starts the count over.
 
 var (
 	outageWarnAfter = 10 * time.Minute
@@ -74,50 +76,71 @@ var poolUnansweredReasons = map[string]bool{"ProbeFailed": true, "QueryError": t
 
 var (
 	outageMu     sync.Mutex
+	outageSince  = map[string]time.Time{} // object key -> outage first seen
 	outageWarned = map[string]time.Time{} // object key -> last warning
 )
 
 func resetOutageWarnings() {
 	outageMu.Lock()
 	defer outageMu.Unlock()
+	outageSince = map[string]time.Time{}
 	outageWarned = map[string]time.Time{}
 }
 
-// outageWarnDue says whether an outage of object key that began at since should be warned
-// about now, and records the warning. An object that is fine again forgets its last warning.
-func outageWarnDue(key string, since time.Time, now time.Time, down bool) bool {
+// outageCheck records whether object key is in an outage now and returns since when, and
+// whether to warn about it now (past outageWarnAfter, then every outageWarnEvery). An
+// object that is fine again forgets both.
+func outageCheck(key string, now time.Time, down bool) (since time.Time, warn bool) {
 	outageMu.Lock()
 	defer outageMu.Unlock()
 	if !down {
+		delete(outageSince, key)
 		delete(outageWarned, key)
-		return false
+		return time.Time{}, false
+	}
+	since, ok := outageSince[key]
+	if !ok {
+		since = now
+		outageSince[key] = now
 	}
 	if now.Sub(since) < outageWarnAfter {
-		return false
+		return since, false
 	}
 	if last, ok := outageWarned[key]; ok && now.Sub(last) < outageWarnEvery {
-		return false
+		return since, false
 	}
 	outageWarned[key] = now
-	return true
+	return since, true
 }
 
-// poolUnanswered returns since when a pool's Ready has been Unknown because DAOS did not
-// answer; ok is false when it answers.
-func poolUnanswered(st *daosv1alpha1.DaosPoolStatus) (since time.Time, reason, msg string, ok bool) {
+// forgetPool drops a deleted DaosPool's gauge and outage record.
+func forgetPool(name string) {
+	poolUnansweredSeconds.DeleteLabelValues(name)
+	outageCheck("pool/"+name, time.Time{}, false)
+}
+
+// forgetSystem drops a deleted DaosSystem's gauges and outage record.
+func forgetSystem(name string) {
+	systemRanksDown.DeleteLabelValues(name)
+	systemRanksDownSeconds.DeleteLabelValues(name)
+	outageCheck("system/"+name, time.Time{}, false)
+}
+
+// poolUnanswered says whether a pool's Ready is Unknown because DAOS did not answer, and why.
+func poolUnanswered(st *daosv1alpha1.DaosPoolStatus) (reason, msg string, ok bool) {
 	c := meta.FindStatusCondition(st.Conditions, daosv1alpha1.ConditionReady)
 	if c == nil || c.Status != metav1.ConditionUnknown || !poolUnansweredReasons[c.Reason] {
-		return time.Time{}, "", "", false
+		return "", "", false
 	}
-	return c.LastTransitionTime.Time, c.Reason, c.Message, true
+	return c.Reason, c.Message, true
 }
 
-// systemNotReadySince returns since when a system's Ready has been False, whatever the
-// reason (a server pod restarting keeps it False with another reason); ok is false otherwise.
-func systemNotReadySince(st *daosv1alpha1.DaosSystemStatus) (since time.Time, msg string, ok bool) {
+// systemNotReady says whether a system's Ready is False, whatever the reason (a server pod
+// restarting keeps it False with another reason), and its message.
+func systemNotReady(st *daosv1alpha1.DaosSystemStatus) (msg string, ok bool) {
 	c := meta.FindStatusCondition(st.Conditions, daosv1alpha1.ConditionReady)
 	if c == nil || c.Status != metav1.ConditionFalse {
-		return time.Time{}, "", false
+		return "", false
 	}
-	return c.LastTransitionTime.Time, c.Message, true
+	return c.Message, true
 }
