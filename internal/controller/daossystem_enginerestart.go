@@ -293,8 +293,9 @@ func (r *DaosSystemReconciler) reconcileEngineRestart(ctx context.Context, sys *
 		if t == nil {
 			continue
 		}
-		if job.bounce {
-			// the stop may have gone through even when the start did not
+		if job.bounce && out.stopped[rank] {
+			// the stop went through, whatever became of the start; a rank whose stop failed
+			// is not marked, so a stop someone else makes later stays theirs
 			t.stoppedByUs = true
 		}
 		switch {
@@ -305,7 +306,6 @@ func (r *DaosSystemReconciler) reconcileEngineRestart(ctx context.Context, sys *
 			}
 		case job.bounce:
 			t.bounce = false
-			t.stoppedByUs = true
 		case out.ok && t.state == "excluded":
 			t.bounce = true
 		}
@@ -388,6 +388,8 @@ type engineStartResult struct {
 	stuck string
 	// dmg did not reach the management service: DAOS never saw the request
 	unreachable bool
+	// stop-then-start: the ranks the stop reported stopped without an error
+	stopped map[int32]bool
 }
 
 // engineStartOutcome summarizes a finished engine start Job. A stop-then-start Job prints two
@@ -406,24 +408,23 @@ func engineStartOutcome(res *dmg.Result, job engineRestartJob) engineStartResult
 	}
 	env := envs[0]
 	prefix := ""
+	var stopped map[int32]bool
 	if job.bounce {
 		cmd = "dmg system stop --force --ranks=" + job.ranks + ", then start"
-		if envs[0].Error != nil {
-			prefix = "stop: " + *envs[0].Error + "; "
-		}
+		stopped, prefix = stopOutcome(envs[0])
 		if len(envs) < 2 {
-			return engineStartResult{msg: fmt.Sprintf("%s: %sthe start printed nothing", cmd, prefix)}
+			return engineStartResult{msg: fmt.Sprintf("%s: %sthe start printed nothing", cmd, prefix), stopped: stopped}
 		}
 		env = envs[len(envs)-1]
 	}
 	if env.Error != nil {
 		kind := dmg.Classify(*env.Error)
-		return engineStartResult{msg: fmt.Sprintf("%s: %s%s", cmd, prefix, *env.Error),
+		return engineStartResult{msg: fmt.Sprintf("%s: %s%s", cmd, prefix, *env.Error), stopped: stopped,
 			stuck: stuckIf(strings.Contains(*env.Error, "timed out"), job.ranks), unreachable: kind == dmg.ErrUnreachable}
 	}
 	results, err := dmg.RankOp(env)
 	if err != nil {
-		return engineStartResult{msg: fmt.Sprintf("%s: %s%v", cmd, prefix, err)}
+		return engineStartResult{msg: fmt.Sprintf("%s: %s%v", cmd, prefix, err), stopped: stopped}
 	}
 	var failed []string
 	var failedRanks []int32
@@ -434,9 +435,9 @@ func engineStartOutcome(res *dmg.Result, job engineRestartJob) engineStartResult
 		}
 	}
 	if len(failed) > 0 {
-		return engineStartResult{msg: fmt.Sprintf("%s: %s%s", cmd, prefix, strings.Join(failed, "; ")), stuck: rankList(failedRanks)}
+		return engineStartResult{msg: fmt.Sprintf("%s: %s%s", cmd, prefix, strings.Join(failed, "; ")), stuck: rankList(failedRanks), stopped: stopped}
 	}
-	return engineStartResult{ok: true, msg: fmt.Sprintf("%s: %s%d rank result(s), no errors; the next membership query shows whether the engine joined",
+	return engineStartResult{ok: true, stopped: stopped, msg: fmt.Sprintf("%s: %s%d rank result(s), no errors; the next membership query shows whether the engine joined",
 		cmd, prefix, len(results))}
 }
 
@@ -455,6 +456,31 @@ func noteEngineRestarts(status *daosv1alpha1.DaosSystemStatus, cands []daosv1alp
 	if len(notes) > 0 {
 		c.Message += "; engine start requested by the operator: " + strings.Join(notes, ", ")
 	}
+}
+
+// stopOutcome reads the stop of a stop-then-start Job: the ranks it stopped without an error,
+// and what to say about the rest.
+func stopOutcome(env *dmg.Envelope) (map[int32]bool, string) {
+	if env.Error != nil {
+		return nil, "stop: " + *env.Error + "; "
+	}
+	results, err := dmg.RankOp(env)
+	if err != nil {
+		return nil, fmt.Sprintf("stop: %v; ", err)
+	}
+	stopped := map[int32]bool{}
+	var failed []string
+	for _, rr := range results {
+		if rr.Errored {
+			failed = append(failed, fmt.Sprintf("rank %d: %s", rr.Rank, rr.Msg))
+		} else {
+			stopped[rr.Rank] = true
+		}
+	}
+	if len(failed) > 0 {
+		return stopped, "stop: " + strings.Join(failed, "; ") + "; "
+	}
+	return stopped, ""
 }
 
 func stuckIf(cond bool, ranks string) string {

@@ -957,9 +957,9 @@ func (r *DaosPoolReconciler) noteUnanswered(pool *daosv1alpha1.DaosPool, st *dao
 		forgetPool(pool.Name)
 		return
 	}
-	reason, msg, down := poolUnanswered(st)
+	reason, msg, condSince, down := poolUnanswered(st)
 	now := time.Now()
-	since, warn := outageCheck("pool/"+pool.Name, now, down)
+	since, warn := outageCheck("pool/"+pool.Name, now, down, condSince)
 	if !down {
 		poolUnansweredSeconds.WithLabelValues(pool.Name).Set(0)
 		return

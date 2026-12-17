@@ -37,14 +37,6 @@
 {{- if and (eq $mm "pod") $mp.drainWait (not .Values.csi.image.tag) (semverCompare "<0.3.2-0" (trimPrefix "v" .Chart.AppVersion)) }}
 {{- fail (printf "csi.mountPod.drainWait needs a daos-csi image with --mount-drain-wait (mount pod stage 2); the default for appVersion %s does not have it: set csi.image.tag, or leave drainWait empty" .Chart.AppVersion) }}
 {{- end }}
-{{- /* --mount-hung-restart came after v0.3.6: an older image, the default one or a pinned
-     csi.image.tag that reads as a version, would exit on the unknown flag. A tag that is no
-     version (a branch build) is taken at its word */}}
-{{- $csiTag := .Values.csi.image.tag | default .Chart.AppVersion | trimPrefix "v" }}
-{{- $csiVer := regexFind "^[0-9]+\\.[0-9]+\\.[0-9]+" $csiTag }}
-{{- if and (eq $mm "pod") $mp.hungRestart $csiVer (semverCompare "<0.3.7-0" $csiVer) }}
-{{- fail (printf "csi.mountPod.hungRestart needs a daos-csi image with --mount-hung-restart (after v0.3.6); image tag %s does not have it: use a newer csi.image.tag, or leave hungRestart empty" $csiTag) }}
-{{- end }}
 {{- /* --mount-safe-to-evict came after v0.3.2; only "false" is passed (the driver's default is true),
      and an older image would exit on it. Judge the tag that is used: the appVersion default or an
      explicit tag that is a whole SemVer (vX.Y.Z[-pre][+build]); any other tag (a commit, a test build,
@@ -53,6 +45,12 @@
 {{- $csiTag := toString (.Values.csi.image.tag | default .Chart.AppVersion) }}
 {{- if and (eq $mm "pod") $keepNodes (regexMatch "^v?[0-9]+\\.[0-9]+\\.[0-9]+(-[0-9A-Za-z.-]+)?(\\+[0-9A-Za-z.-]+)?$" $csiTag) (semverCompare "<0.3.3-0" (trimPrefix "v" $csiTag)) }}
 {{- fail (printf "csi.mountPod.safeToEvict=false needs a daos-csi image with --mount-safe-to-evict (v0.3.3 or later); %s does not have it (its mount pods carry no autoscaler annotation anyway): use a later csi.image.tag, or leave safeToEvict true" $csiTag) }}
+{{- end }}
+{{- /* --mount-hung-restart came after v0.3.6; judged on the same tag the same way. 0 (never) is a
+     value too: --set makes it a number, so it is read as a string */}}
+{{- $hung := "" }}{{- if hasKey $mp "hungRestart" }}{{- $hung = toString $mp.hungRestart }}{{- end }}
+{{- if and (eq $mm "pod") $hung (regexMatch "^v?[0-9]+\\.[0-9]+\\.[0-9]+(-[0-9A-Za-z.-]+)?(\\+[0-9A-Za-z.-]+)?$" $csiTag) (semverCompare "<0.3.7-0" (trimPrefix "v" $csiTag)) }}
+{{- fail (printf "csi.mountPod.hungRestart needs a daos-csi image with --mount-hung-restart (after v0.3.6); %s does not have it: use a later csi.image.tag, or leave hungRestart empty" $csiTag) }}
 {{- end }}
 {{- /* --max-volumes-per-node came after v0.3.3: passed only when set */}}
 {{- $maxVols := int (.Values.csi.maxVolumesPerNode | default 0) }}
@@ -389,7 +387,7 @@ spec:
             {{- if eq $mm "pod" }}, "--mount-mode=pod", "--mount-namespace={{ $ns }}", {{ printf "--mount-image=%s" ($mp.image | default .Values.system.spec.images.client) | quote }}, {{ printf "--mount-agent-dir=%s" $agentDir | quote }}, {{ printf "--mount-priority-class=%s" ($mp.priorityClassName | default "system-node-critical") | quote }}
             {{- with $mp.memory }}, {{ printf "--mount-memory=%s" . | quote }}{{ end }}
             {{- with $mp.drainWait }}, {{ printf "--mount-drain-wait=%s" . | quote }}{{ end }}
-            {{- with $mp.hungRestart }}, {{ printf "--mount-hung-restart=%s" . | quote }}{{ end }}
+            {{- with $hung }}, {{ printf "--mount-hung-restart=%s" . | quote }}{{ end }}
             {{- if $keepNodes }}, "--mount-safe-to-evict=false"{{ end }}
             {{- with .Values.imagePullSecrets }}{{ $names := list }}{{ range . }}{{ $names = append $names (.name | default .) }}{{ end }}, {{ printf "--mount-pull-secrets=%s" (join "," $names) | quote }}{{ end }}
             {{- end }}]

@@ -541,10 +541,10 @@ func (r *DaosSystemReconciler) noteRanksDown(sys *daosv1alpha1.DaosSystem, st *d
 		}
 	}
 	systemRanksDown.WithLabelValues(sys.Name).Set(float64(len(ranks)))
-	msg, notReady := systemNotReady(st)
+	msg, condSince, notReady := systemNotReady(st)
 	down := notReady && len(ranks) > 0
 	now := time.Now()
-	since, warn := outageCheck("system/"+sys.Name, now, down)
+	since, warn := outageCheck("system/"+sys.Name, now, down, condSince)
 	if !down {
 		systemRanksDownSeconds.WithLabelValues(sys.Name).Set(0)
 		return

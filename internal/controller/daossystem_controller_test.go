@@ -623,6 +623,12 @@ var _ = Describe("DaosSystem Controller", func() {
 		out = engineStartOutcome(&dmg.Result{Done: true, Output: `{"response": {"Results": [{"Rank": 4, "Errored": true, "Msg": "x"}, {"Rank": 5, "Errored": false, "Msg": ""}]}, "error": null, "status": 0}`},
 			engineRestartJob{ranks: "4,5"})
 		Expect(out.stuck).To(Equal("4"), "only the rank that failed")
+		out = engineStartOutcome(&dmg.Result{Done: true, Output: `{"response": {"Results": [{"Rank": 4, "Errored": true, "Msg": "x"}, {"Rank": 5, "Errored": false, "Msg": ""}]}, "error": null, "status": 0}
+{"response": null, "error": "unable to contact the DAOS Management Service", "status": -1}`}, engineRestartJob{ranks: "4,5", bounce: true})
+		Expect(out.stopped).To(Equal(map[int32]bool{5: true}), "only a rank the stop reported stopped is the operator's")
+		out = engineStartOutcome(&dmg.Result{Done: true, Output: `{"response": null, "error": "stop failed", "status": -1}
+{"response": null, "error": "unable to contact the DAOS Management Service", "status": -1}`}, engineRestartJob{ranks: "4", bounce: true})
+		Expect(out.stopped).To(BeEmpty())
 	})
 
 	It("restarts the server pod when daos_server cannot start the engine, never one with a joined rank (§13 #24)", func() {
