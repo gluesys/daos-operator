@@ -37,6 +37,10 @@
 {{- if and (eq $mm "pod") $mp.drainWait (not .Values.csi.image.tag) (semverCompare "<0.3.2-0" (trimPrefix "v" .Chart.AppVersion)) }}
 {{- fail (printf "csi.mountPod.drainWait needs a daos-csi image with --mount-drain-wait (mount pod stage 2); the default for appVersion %s does not have it: set csi.image.tag, or leave drainWait empty" .Chart.AppVersion) }}
 {{- end }}
+{{- /* --mount-hung-restart came after v0.3.6 */}}
+{{- if and (eq $mm "pod") $mp.hungRestart (not .Values.csi.image.tag) (semverCompare "<0.3.7-0" (trimPrefix "v" .Chart.AppVersion)) }}
+{{- fail (printf "csi.mountPod.hungRestart needs a daos-csi image with --mount-hung-restart (after v0.3.6); the default for appVersion %s does not have it: set csi.image.tag, or leave hungRestart empty" .Chart.AppVersion) }}
+{{- end }}
 {{- /* --mount-safe-to-evict came after v0.3.2; only "false" is passed (the driver's default is true),
      and an older image would exit on it. Judge the tag that is used: the appVersion default or an
      explicit tag that is a whole SemVer (vX.Y.Z[-pre][+build]); any other tag (a commit, a test build,
@@ -381,6 +385,7 @@ spec:
             {{- if eq $mm "pod" }}, "--mount-mode=pod", "--mount-namespace={{ $ns }}", {{ printf "--mount-image=%s" ($mp.image | default .Values.system.spec.images.client) | quote }}, {{ printf "--mount-agent-dir=%s" $agentDir | quote }}, {{ printf "--mount-priority-class=%s" ($mp.priorityClassName | default "system-node-critical") | quote }}
             {{- with $mp.memory }}, {{ printf "--mount-memory=%s" . | quote }}{{ end }}
             {{- with $mp.drainWait }}, {{ printf "--mount-drain-wait=%s" . | quote }}{{ end }}
+            {{- with $mp.hungRestart }}, {{ printf "--mount-hung-restart=%s" . | quote }}{{ end }}
             {{- if $keepNodes }}, "--mount-safe-to-evict=false"{{ end }}
             {{- with .Values.imagePullSecrets }}{{ $names := list }}{{ range . }}{{ $names = append $names (.name | default .) }}{{ end }}, {{ printf "--mount-pull-secrets=%s" (join "," $names) | quote }}{{ end }}
             {{- end }}]
