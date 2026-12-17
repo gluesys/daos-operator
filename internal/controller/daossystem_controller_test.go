@@ -482,6 +482,80 @@ var _ = Describe("DaosSystem Controller", func() {
 		Expect(f.count(start)).To(Equal(engineRestartMax + 1))
 	})
 
+	It("stops and starts an excluded engine that a start left excluded, and keeps trying after an outage (2026-12-17)", func() {
+		resetEngineRestarts()
+		savedGrace, savedInterval, savedSlow := engineRestartGrace, engineRestartInterval, engineRestartSlowInterval
+		DeferCleanup(func() {
+			engineRestartGrace, engineRestartInterval, engineRestartSlowInterval = savedGrace, savedInterval, savedSlow
+			resetEngineRestarts()
+		})
+		members := func(state1 string) *dmg.Result {
+			return &dmg.Result{Done: true, Output: fmt.Sprintf(`{"response": {"members": [
+			  {"addr": "10.0.0.1:10001", "state": "joined", "rank": 0, "uuid": "u0", "fault_domain": "/n1"},
+			  {"addr": "10.0.0.2:10001", "state": %q, "rank": 1, "uuid": "u1", "fault_domain": "/n2"}]}, "error": null, "status": 0}`, state1)}
+		}
+		const start, stop = "system start --ranks=1", "system stop --force --ranks=1"
+		accepted := &dmg.Result{Done: true, Output: `{"response": {"Results": [{"Rank": 1, "Errored": false, "Msg": "", "state": "excluded"}]}, "error": null, "status": 0}`}
+		refused := &dmg.Result{Done: true, ExitCode: 1, Output: `{"response": null, "error": "system start failed: rpc error: code = Unavailable desc = connection error: dial tcp 10.0.0.1:10001: connect: connection refused", "status": -1}`}
+		bounced := &dmg.Result{Done: true, Output: `{"response": {"Results": [{"Rank": 1, "Errored": false, "Msg": "", "state": "stopped"}]}, "error": null, "status": 0}
+{"response": {"Results": [{"Rank": 1, "Errored": false, "Msg": "", "state": "ready"}]}, "error": null, "status": 0}`}
+		f := &fakeDmg{script: map[string]*dmg.Result{"system query -v": members("joined"), start: refused, stop: bounced}}
+		reconcileWith(f)
+		markServersReady("n1", "n2")
+		reconcileWith(f)
+		engineRestartGrace, engineRestartInterval, engineRestartSlowInterval = 0, 0, time.Hour
+		f.set("system query -v", members("excluded"))
+
+		By("a start the management service never received is not an attempt")
+		for range engineRestartMax + 2 {
+			reconcileWith(f)
+		}
+		Expect(f.count(start)).To(Equal(engineRestartMax + 2))
+		Expect(f.count(stop)).To(BeZero(), "DAOS never answered, so nothing says the engine is running")
+
+		By("a start DAOS accepted that left the rank excluded: the next attempt stops the engine first")
+		f.set(start, accepted)
+		reconcileWith(f)
+		Expect(f.count(start)).To(Equal(engineRestartMax + 3))
+		Expect(f.count(stop)).To(BeZero())
+		reconcileWith(f)
+		Expect(f.count(stop)).To(Equal(1))
+		b := f.last(jobEngineBounceSuffix)
+		Expect(b.Args).To(Equal([]string{"system", "stop", "--force", "--ranks=1"}))
+		Expect(b.Then).To(Equal([]string{"system", "start", "--ranks=1"}))
+
+		By("an errored rank is only started, never stopped: its engine is already dead")
+		resetEngineRestarts()
+		f.set("system query -v", members("errored"))
+		reconcileWith(f)
+		reconcileWith(f)
+		Expect(f.count(stop)).To(Equal(1))
+
+		By("after engineRestartMax attempts it says so and tries again every engineRestartSlowInterval")
+		for range 4 {
+			reconcileWith(f)
+		}
+		Expect(f.count(start)).To(Equal(engineRestartMax + 3 + engineRestartMax))
+		engineRestartSlowInterval = 0
+		reconcileWith(f)
+		Expect(f.count(start)).To(Equal(engineRestartMax + 3 + engineRestartMax + 1))
+	})
+
+	It("reads a stop-then-start Job by the start's answer", func() {
+		job := engineRestartJob{ranks: "4,5", bounce: true}
+		out := engineStartOutcome(&dmg.Result{Done: true, Output: `{"response": null, "error": "stop failed: something", "status": -1}
+{"response": {"Results": [{"Rank": 4, "Errored": false, "Msg": ""}, {"Rank": 5, "Errored": false, "Msg": ""}]}, "error": null, "status": 0}`}, job)
+		Expect(out.ok).To(BeTrue())
+		Expect(out.msg).To(ContainSubstring("stop: stop failed: something"))
+		Expect(out.msg).To(ContainSubstring("2 rank result(s), no errors"))
+		out = engineStartOutcome(&dmg.Result{Done: true, Output: `{"response": null, "error": null, "status": 0}`}, job)
+		Expect(out.ok).To(BeFalse(), "the start printed nothing")
+		out = engineStartOutcome(&dmg.Result{Done: true, Output: `{"response": null, "error": "unable to contact the DAOS Management Service", "status": -1}`},
+			engineRestartJob{ranks: "4"})
+		Expect(out.unreachable).To(BeTrue())
+		Expect(out.ok).To(BeFalse())
+	})
+
 	It("restarts the server pod when daos_server cannot start the engine, never one with a joined rank (§13 #24)", func() {
 		resetEngineRestarts()
 		savedGrace, savedInterval := engineRestartGrace, engineRestartInterval
