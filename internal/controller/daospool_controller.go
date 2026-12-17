@@ -928,6 +928,7 @@ func (r *DaosPoolReconciler) finalize(ctx context.Context, pool *daosv1alpha1.Da
 }
 
 func (r *DaosPoolReconciler) updateStatus(ctx context.Context, pool *daosv1alpha1.DaosPool, st daosv1alpha1.DaosPoolStatus, requeue time.Duration) (ctrl.Result, error) {
+	r.noteUnanswered(pool, &st)
 	err := retry.RetryOnConflict(retry.DefaultBackoff, func() error {
 		latest := &daosv1alpha1.DaosPool{}
 		if err := r.Get(ctx, types.NamespacedName{Name: pool.Name}, latest); err != nil {
@@ -943,6 +944,28 @@ func (r *DaosPoolReconciler) updateStatus(ctx context.Context, pool *daosv1alpha
 		return ctrl.Result{RequeueAfter: requeue}, nil
 	}
 	return ctrl.Result{}, nil
+}
+
+// noteUnanswered exports how long DAOS has not answered the pool's query and warns about it
+// past outageWarnAfter, again every outageWarnEvery (outage.go).
+func (r *DaosPoolReconciler) noteUnanswered(pool *daosv1alpha1.DaosPool, st *daosv1alpha1.DaosPoolStatus) {
+	if !pool.DeletionTimestamp.IsZero() {
+		poolUnansweredSeconds.DeleteLabelValues(pool.Name)
+		outageWarnDue("pool/"+pool.Name, time.Time{}, time.Time{}, false)
+		return
+	}
+	since, reason, msg, down := poolUnanswered(st)
+	now := time.Now()
+	if !down {
+		poolUnansweredSeconds.WithLabelValues(pool.Name).Set(0)
+	} else {
+		poolUnansweredSeconds.WithLabelValues(pool.Name).Set(now.Sub(since).Seconds())
+	}
+	if outageWarnDue("pool/"+pool.Name, since, now, down) {
+		r.event(pool, corev1.EventTypeWarning, "PoolUnanswered", fmt.Sprintf("DAOS has not answered the query of pool %s for %s (%s: %s). "+
+			"I/O on it is likely stuck too: check the system's ranks (kubectl get daossystem) and whether the pool service "+
+			"has a quorum (its replicas are in dmg pool query's svc_ranks)", poolLabel(pool), now.Sub(since).Round(time.Minute), reason, msg))
+	}
 }
 
 // SetupWithManager sets up the controller with the Manager.

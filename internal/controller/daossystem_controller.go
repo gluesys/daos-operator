@@ -522,6 +522,44 @@ func (r *DaosSystemReconciler) Reconcile(ctx context.Context, req ctrl.Request) 
 	return r.updateStatus(ctx, sys, status, requeue)
 }
 
+// noteRanksDown exports the ranks not joined and since when, and warns about it past
+// outageWarnAfter, again every outageWarnEvery (outage.go).
+func (r *DaosSystemReconciler) noteRanksDown(sys *daosv1alpha1.DaosSystem, st *daosv1alpha1.DaosSystemStatus) {
+	if !sys.DeletionTimestamp.IsZero() {
+		systemRanksDown.DeleteLabelValues(sys.Name)
+		systemRanksDownSeconds.DeleteLabelValues(sys.Name)
+		outageWarnDue("system/"+sys.Name, time.Time{}, time.Time{}, false)
+		return
+	}
+	// ranks down: not joined, and not taken out on purpose (dmg system stop, admin exclude)
+	n := int32(0)
+	for _, rk := range st.Ranks {
+		if rk.State != memberJoined && rk.State != "adminexcluded" && rk.State != "stopped" {
+			n++
+		}
+	}
+	since, msg, down := systemNotReadySince(st)
+	down = down && n > 0
+	now := time.Now()
+	systemRanksDown.WithLabelValues(sys.Name).Set(float64(n))
+	if !down {
+		systemRanksDownSeconds.WithLabelValues(sys.Name).Set(0)
+	} else {
+		systemRanksDownSeconds.WithLabelValues(sys.Name).Set(now.Sub(since).Seconds())
+	}
+	if outageWarnDue("system/"+sys.Name, since, now, down) {
+		var ranks []string
+		for _, rk := range st.Ranks {
+			if rk.State != memberJoined && rk.State != "adminexcluded" && rk.State != "stopped" {
+				ranks = append(ranks, fmt.Sprintf("%d %s on %s", rk.Rank, rk.State, rk.Node))
+			}
+		}
+		r.event(sys, corev1.EventTypeWarning, "RanksDown", fmt.Sprintf("ranks not joined for %s (%s): %s. "+
+			"Pools with a pool-service replica on them may have lost their quorum and stopped answering",
+			now.Sub(since).Round(time.Minute), msg, strings.Join(ranks, ", ")))
+	}
+}
+
 // external reports whether this DaosSystem only consumes an existing DAOS
 // system (spec.externalMsReplicas). The operator then runs no servers, no host
 // preparation and no upgrades; it renders client configuration and drives the
@@ -599,6 +637,7 @@ func setCond(st *daosv1alpha1.DaosSystemStatus, t string, v metav1.ConditionStat
 }
 
 func (r *DaosSystemReconciler) updateStatus(ctx context.Context, sys *daosv1alpha1.DaosSystem, st daosv1alpha1.DaosSystemStatus, requeue time.Duration) (ctrl.Result, error) {
+	r.noteRanksDown(sys, &st)
 	err := retry.RetryOnConflict(retry.DefaultBackoff, func() error {
 		latest := &daosv1alpha1.DaosSystem{}
 		if err := r.Get(ctx, types.NamespacedName{Name: sys.Name}, latest); err != nil {
