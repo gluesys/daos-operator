@@ -541,10 +541,12 @@ func (r *DaosSystemReconciler) noteRanksDown(sys *daosv1alpha1.DaosSystem, st *d
 		}
 	}
 	systemRanksDown.WithLabelValues(sys.Name).Set(float64(len(ranks)))
-	msg, condSince, notReady := systemNotReady(st)
+	msg, _, notReady := systemNotReady(st)
 	down := notReady && len(ranks) > 0
+	// as for pools: the hint comes from the status stored before this reconcile
+	_, hint, _ := systemNotReady(&sys.Status)
 	now := time.Now()
-	since, warn := outageCheck("system/"+sys.Name, now, down, condSince)
+	since, warn := outageCheck("system/"+sys.Name, now, down, hint)
 	if !down {
 		systemRanksDownSeconds.WithLabelValues(sys.Name).Set(0)
 		return

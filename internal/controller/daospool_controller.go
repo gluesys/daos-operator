@@ -957,9 +957,16 @@ func (r *DaosPoolReconciler) noteUnanswered(pool *daosv1alpha1.DaosPool, st *dao
 		forgetPool(pool.Name)
 		return
 	}
-	reason, msg, condSince, down := poolUnanswered(st)
+	reason, msg, _, down := poolUnanswered(st)
+	// the hint for a first look after an operator restart comes from the status stored before
+	// this reconcile, and only when it already said DAOS did not answer: an Unknown that was
+	// Querying until now keeps its time when it turns ProbeFailed
+	var hint time.Time
+	if _, _, storedSince, stored := poolUnanswered(&pool.Status); stored {
+		hint = storedSince
+	}
 	now := time.Now()
-	since, warn := outageCheck("pool/"+pool.Name, now, down, condSince)
+	since, warn := outageCheck("pool/"+pool.Name, now, down, hint)
 	if !down {
 		poolUnansweredSeconds.WithLabelValues(pool.Name).Set(0)
 		return

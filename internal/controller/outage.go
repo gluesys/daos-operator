@@ -45,8 +45,9 @@ import (
 // The seconds count from when this operator process first saw the outage, not from the
 // Ready condition's lastTransitionTime: a system already not Ready for another reason (a
 // server pod restarting) would otherwise report a rank that just went down as down for hours.
-// Only on its first look at an object, after an operator restart, does it take the
-// condition's time (outageCheck's hint), so a restart does not start a long outage over.
+// Only on its first look at an object, after an operator restart, does it take the time of
+// the condition stored before that look (outageCheck's hint), and only when that condition
+// already described the same outage, so a restart does not start a long outage over.
 
 var (
 	outageWarnAfter = 10 * time.Minute
