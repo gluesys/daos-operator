@@ -197,6 +197,7 @@ print("ok" if ok else "bad: " + args)' 2>&1)
     # the image's whole-SemVer tag predates it, trusted otherwise, nothing passed when empty
     hungrestart() { local dir=$1; shift; res=$(helm template daos-operator "$dir" -n daos-system -f "$chart/ci/csi-mountpod-values.yaml" "$@" 2>&1) && rc=0 || rc=$?
         if [ $rc -ne 0 ] && grep -q "needs a daos-csi image with --mount-hung-restart" <<<"$res"; then echo refused
+        elif [ $rc -ne 0 ] && grep -q "values don't meet the specifications of the schema" <<<"$res"; then echo schema
         elif [ $rc -ne 0 ]; then echo "failed: $(tail -1 <<<"$res")"
         else grep -o -e '--mount-hung-restart=[^"]*' <<<"$res" | head -1 || true; fi; }
     for case in "$ste_chart --set csi.image.tag= --set csi.mountPod.hungRestart=2m|refused" \
@@ -204,6 +205,8 @@ print("ok" if ok else "bad: " + args)' 2>&1)
                 "$ste_chart --set csi.image.tag=v0.3.7 --set csi.mountPod.hungRestart=2m|--mount-hung-restart=2m" \
                 "$ste_chart --set csi.image.tag=v0.3.6_hotfix --set csi.mountPod.hungRestart=0s|--mount-hung-restart=0s" \
                 "$ste_chart --set csi.image.tag=v0.3.6 --set csi.mountPod.hungRestart=0s|refused" \
+                "$ste_chart --set csi.image.tag=v0.3.7 --set csi.mountPod.hungRestart=0|--mount-hung-restart=0" \
+                "$ste_chart --set csi.image.tag=v0.3.7 --set csi.mountPod.hungRestart=5|schema" \
                 "$ste_chart --set csi.image.tag=stattimeout-d3d85c8 --set csi.mountPod.hungRestart=2m|--mount-hung-restart=2m" \
                 "$ste_chart --set csi.image.tag=v0.3.7|"; do
         args="${case%%|*}"; want="${case#*|}"; got=$(hungrestart $args)

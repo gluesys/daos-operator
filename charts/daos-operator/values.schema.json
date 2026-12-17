@@ -297,8 +297,13 @@
               "description": "how long a mount pod being deleted waits for the pods still using its mount before it stops (preStop; kubectl drain evicts both at once). The grace period is this plus 30s. Empty = the driver default, 5m. Needs daos-csi v0.3.2 or later (--mount-drain-wait)."
             },
             "hungRestart": {
-              "type": "string",
-              "description": "a mount pod kills a dfuse whose mount has not answered a stat for this long (alive but stuck: DAOS lost a pool-service quorum, or its fabric connection broke), so a new one starts and remountOnRecover volumes are bound again. Empty = the driver default, 5m; \"0s\" = never. Needs a daos-csi image after v0.3.6 (--mount-hung-restart)."
+              "type": [
+                "string",
+                "integer"
+              ],
+              "minimum": 0,
+              "maximum": 0,
+              "description": "a mount pod kills a dfuse whose mount has not answered a stat for this long (alive but stuck: DAOS lost a pool-service quorum, or its fabric connection broke), so a new one starts and remountOnRecover volumes are bound again. Empty = the driver default, 5m; \"0s\" or 0 = never. Needs a daos-csi image after v0.3.6 (--mount-hung-restart)."
             },
             "safeToEvict": {
               "type": "boolean",
