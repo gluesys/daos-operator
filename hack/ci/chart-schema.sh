@@ -202,8 +202,8 @@ print("ok" if ok else "bad: " + args)' 2>&1)
     for case in "$ste_chart --set csi.image.tag= --set csi.mountPod.hungRestart=2m|refused" \
                 "$ste_chart --set csi.image.tag=v0.3.6 --set csi.mountPod.hungRestart=2m|refused" \
                 "$ste_chart --set csi.image.tag=v0.3.7 --set csi.mountPod.hungRestart=2m|--mount-hung-restart=2m" \
-                "$ste_chart --set csi.image.tag=v0.3.6_hotfix --set csi.mountPod.hungRestart=0|--mount-hung-restart=0" \
-                "$ste_chart --set csi.image.tag=v0.3.6 --set csi.mountPod.hungRestart=0|refused" \
+                "$ste_chart --set csi.image.tag=v0.3.6_hotfix --set csi.mountPod.hungRestart=0s|--mount-hung-restart=0s" \
+                "$ste_chart --set csi.image.tag=v0.3.6 --set csi.mountPod.hungRestart=0s|refused" \
                 "$ste_chart --set csi.image.tag=stattimeout-d3d85c8 --set csi.mountPod.hungRestart=2m|--mount-hung-restart=2m" \
                 "$ste_chart --set csi.image.tag=v0.3.7|"; do
         args="${case%%|*}"; want="${case#*|}"; got=$(hungrestart $args)

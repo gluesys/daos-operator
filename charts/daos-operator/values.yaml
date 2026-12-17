@@ -161,7 +161,7 @@ csi:
     # a mount pod kills a dfuse whose mount has not answered a stat for this long (alive but
     # stuck: DAOS lost a pool-service quorum, or its fabric connection broke), so a new one
     # starts and remountOnRecover volumes are bound again. Empty = the driver default, 5m;
-    # "0" = never. Needs a daos-csi image after v0.3.6 (--mount-hung-restart).
+    # "0s" = never. Needs a daos-csi image after v0.3.6 (--mount-hung-restart).
     hungRestart: ""
     # mark mount pods cluster-autoscaler.kubernetes.io/safe-to-evict: owned by the Node and using
     # hostPath, they would otherwise keep the cluster autoscaler from ever removing a node with a
