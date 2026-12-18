@@ -59,6 +59,34 @@ for values in "$chart"/ci/*-values.yaml; do
         fi
     done
 done
+# metrics Services carry labels, so a ServiceMonitor can select them (a Service without
+# labels cannot be picked by any selector)
+svclabels=$(helm template daos-operator "$chart" -n daos-system -f "$chart/ci/csi-values.yaml" \
+        --set metrics.enabled=true --set csi.metrics.enabled=true 2>&1 | python3 -c 'import sys, yaml
+want = {"daos-operator-metrics": {"app.kubernetes.io/name": "daos-operator", "app.kubernetes.io/component": "metrics"},
+        "daos-csi-controller-metrics": {"app.kubernetes.io/name": "daos-csi", "app.kubernetes.io/component": "controller-metrics"}}
+got = {d["metadata"]["name"]: d["metadata"].get("labels") or {} for d in yaml.safe_load_all(sys.stdin)
+       if d and d.get("kind") == "Service" and d["metadata"]["name"] in want}
+bad = [n for n, w in want.items() if n not in got or any(got[n].get(k) != v for k, v in w.items())]
+print("ok" if not bad else "bad: %s %s" % (bad, got))' 2>&1)
+if [ "$svclabels" = ok ]; then echo "ok    metrics Services carry selectable labels"; else echo "FAIL  metrics Service labels: $svclabels"; fail=1; fi
+# metrics.certSecret mounts the Secret and passes --metrics-cert-path; nothing without it, and
+# nothing for plain HTTP
+metricscert() { helm template daos-operator "$chart" -n daos-system "$@" 2>&1 | python3 -c 'import sys, yaml
+dep = [d for d in yaml.safe_load_all(sys.stdin) if d and d.get("kind") == "Deployment" and d["metadata"]["name"] == "daos-operator"][0]["spec"]["template"]["spec"]
+c = dep["containers"][0]
+arg = [a for a in c["args"] if a.startswith("--metrics-cert-path")]
+vol = [v["secret"]["secretName"] for v in dep.get("volumes") or [] if v["name"] == "metrics-certs"]
+mnt = [m["mountPath"] for m in c.get("volumeMounts") or [] if m["name"] == "metrics-certs"]
+print(" ".join(arg + vol + mnt) or "none")' 2>&1; }
+for case in "--set metrics.enabled=true --set metrics.certSecret=mcert|--metrics-cert-path=/metrics-certs mcert /metrics-certs" \
+            "--set metrics.enabled=true --set-string metrics.certSecret=123|--metrics-cert-path=/metrics-certs 123 /metrics-certs" \
+            "--set metrics.enabled=true|none" \
+            "--set metrics.enabled=true --set metrics.secure=false --set metrics.certSecret=mcert|none" \
+            "--set metrics.certSecret=mcert|none"; do
+    args="${case%%|*}"; want="${case#*|}"; got=$(metricscert $args)
+    if [ "$got" = "$want" ]; then echo "ok    metrics certSecret $args -> $want"; else echo "FAIL  metrics certSecret $args: '$got', want '$want'"; fail=1; fi
+done
 # CSI node update strategy (MR !124 review): an upgrade with --reuse-values keeps the old values,
 # which have no nodeUpdateStrategy, and Kubernetes takes maxUnavailable as a number or a percentage.
 strategy() {

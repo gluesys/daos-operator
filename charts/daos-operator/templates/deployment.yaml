@@ -2,6 +2,9 @@
 {{- $mpwOn := (.Values.csi.mountPropagationWebhook | default dict).enabled }}
 {{- $ic := .Values.interception | default dict }}
 {{- $webhooks := or $ic.enabled $mpwOn }}
+{{- /* a serving certificate for the HTTPS metrics endpoint, so a scraper can verify it */}}
+{{- $metricsCert := "" }}
+{{- if and .Values.metrics.enabled .Values.metrics.secure }}{{- $metricsCert = .Values.metrics.certSecret | default "" }}{{- end }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -44,6 +47,9 @@ spec:
             {{- if .Values.metrics.enabled }}
             - --metrics-bind-address=:{{ .Values.metrics.port }}
             - --metrics-secure={{ .Values.metrics.secure }}
+            {{- if $metricsCert }}
+            - --metrics-cert-path=/metrics-certs
+            {{- end }}
             {{- else }}
             - --metrics-bind-address={{ .Values.metricsBindAddress }}
             {{- end }}
@@ -101,16 +107,30 @@ spec:
             periodSeconds: 10
           resources:
             {{- toYaml .Values.resources | nindent 12 }}
-          {{- if $webhooks }}
+          {{- if or $webhooks $metricsCert }}
           volumeMounts:
+            {{- if $webhooks }}
             # the operator writes the webhook certificate here (read-only root filesystem)
             - name: webhook-certs
               mountPath: /tmp/k8s-webhook-server/serving-certs
+            {{- end }}
+            {{- if $metricsCert }}
+            - name: metrics-certs
+              mountPath: /metrics-certs
+              readOnly: true
+            {{- end }}
           {{- end }}
-      {{- if $webhooks }}
+      {{- if or $webhooks $metricsCert }}
       volumes:
+        {{- if $webhooks }}
         - name: webhook-certs
           emptyDir: {}
+        {{- end }}
+        {{- if $metricsCert }}
+        - name: metrics-certs
+          secret:
+            secretName: {{ $metricsCert | quote }}
+        {{- end }}
       {{- end }}
       {{- with .Values.nodeSelector }}
       nodeSelector:
