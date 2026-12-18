@@ -129,7 +129,7 @@ spec:
         {{- if $metricsCert }}
         - name: metrics-certs
           secret:
-            secretName: {{ $metricsCert }}
+            secretName: {{ $metricsCert | quote }}
         {{- end }}
       {{- end }}
       {{- with .Values.nodeSelector }}

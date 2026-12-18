@@ -80,6 +80,7 @@ vol = [v["secret"]["secretName"] for v in dep.get("volumes") or [] if v["name"] 
 mnt = [m["mountPath"] for m in c.get("volumeMounts") or [] if m["name"] == "metrics-certs"]
 print(" ".join(arg + vol + mnt) or "none")' 2>&1; }
 for case in "--set metrics.enabled=true --set metrics.certSecret=mcert|--metrics-cert-path=/metrics-certs mcert /metrics-certs" \
+            "--set metrics.enabled=true --set-string metrics.certSecret=123|--metrics-cert-path=/metrics-certs 123 /metrics-certs" \
             "--set metrics.enabled=true|none" \
             "--set metrics.enabled=true --set metrics.secure=false --set metrics.certSecret=mcert|none" \
             "--set metrics.certSecret=mcert|none"; do
