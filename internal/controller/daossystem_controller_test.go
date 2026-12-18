@@ -738,6 +738,54 @@ var _ = Describe("DaosSystem Controller", func() {
 		Expect(cond(getSys(), daosv1alpha1.ConditionEnginesReady).Status).To(Equal(metav1.ConditionUnknown))
 	})
 
+	It("mounts the node's sssd pipes into the client agent only when hostSSSD is on", func() {
+		pipes := func() (*corev1.HostPathVolumeSource, *corev1.VolumeMount) {
+			ds := &appsv1.DaemonSet{}
+			Expect(k8sClient.Get(ctx, types.NamespacedName{Namespace: "daos-test", Name: "t1-agent"}, ds)).To(Succeed())
+			var hp *corev1.HostPathVolumeSource
+			var m *corev1.VolumeMount
+			for _, v := range ds.Spec.Template.Spec.Volumes {
+				if v.Name == "sss-pipes" {
+					hp = v.HostPath
+				}
+			}
+			for i, vm := range ds.Spec.Template.Spec.Containers[0].VolumeMounts {
+				if vm.Name == "sss-pipes" {
+					m = &ds.Spec.Template.Spec.Containers[0].VolumeMounts[i]
+				}
+			}
+			return hp, m
+		}
+		sys := &daosv1alpha1.DaosSystem{}
+		Expect(k8sClient.Get(ctx, nn, sys)).To(Succeed())
+		sys.Spec.ClientAgent = daosv1alpha1.ClientAgentSpec{Enabled: true, NodeSelector: map[string]string{"daos.gluesys.com/gpu": "true"}}
+		Expect(k8sClient.Update(ctx, sys)).To(Succeed())
+		reconcileOnce()
+		hp, m := pipes()
+		Expect(hp).To(BeNil())
+		Expect(m).To(BeNil())
+
+		Expect(k8sClient.Get(ctx, nn, sys)).To(Succeed())
+		sys.Spec.ClientAgent.HostSSSD = true
+		Expect(k8sClient.Update(ctx, sys)).To(Succeed())
+		reconcileOnce()
+		hp, m = pipes()
+		Expect(hp).NotTo(BeNil())
+		Expect(hp.Path).To(Equal("/var/lib/sss/pipes"))
+		Expect(*hp.Type).To(Equal(corev1.HostPathDirectoryOrCreate), "a node without sssd still runs its agent")
+		Expect(m).NotTo(BeNil())
+		Expect(m.MountPath).To(Equal("/var/lib/sss/pipes"))
+		Expect(m.ReadOnly).To(BeTrue())
+
+		Expect(k8sClient.Get(ctx, nn, sys)).To(Succeed())
+		sys.Spec.ClientAgent.HostSSSD = false
+		Expect(k8sClient.Update(ctx, sys)).To(Succeed())
+		reconcileOnce()
+		hp, m = pipes()
+		Expect(hp).To(BeNil(), "turning it off takes the mount away again")
+		Expect(m).To(BeNil())
+	})
+
 	It("runs one client agent per selected node when spec.clientAgent is on", func() {
 		sys := &daosv1alpha1.DaosSystem{}
 		Expect(k8sClient.Get(ctx, nn, sys)).To(Succeed())

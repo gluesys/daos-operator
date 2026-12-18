@@ -39,6 +39,9 @@ import (
 const (
 	clientAgentConfigKey       = "daos_agent.yml"
 	clientAgentMetricsPortName = "metrics"
+	// hostSSSPipes holds the sockets the sssd NSS module talks to (libnss_sss);
+	// the same path on the node and in the agent.
+	hostSSSPipes = "/var/lib/sss/pipes"
 )
 
 // clientAgentName is the DaemonSet (and its pods' label) for spec.clientAgent.
@@ -243,6 +246,14 @@ func (r *DaosSystemReconciler) ensureClientAgent(ctx context.Context, sys *daosv
 				Requests: corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("50m"), corev1.ResourceMemory: resource.MustParse("64Mi")},
 				Limits:   corev1.ResourceList{corev1.ResourceMemory: resource.MustParse("512Mi")},
 			},
+		}
+		if sys.Spec.ClientAgent.HostSSSD {
+			// the directory, not the nss socket in it: sssd makes a new socket
+			// when it restarts, and a mounted socket file would stay the old one.
+			// OrCreate so that a node without sssd still runs its agent.
+			pod.Volumes = append(pod.Volumes, corev1.Volume{Name: "sss-pipes", VolumeSource: corev1.VolumeSource{
+				HostPath: &corev1.HostPathVolumeSource{Path: hostSSSPipes, Type: &hostDirCreate}}})
+			c.VolumeMounts = append(c.VolumeMounts, corev1.VolumeMount{Name: "sss-pipes", MountPath: hostSSSPipes, ReadOnly: true})
 		}
 		if telemetry {
 			c.Ports = []corev1.ContainerPort{{Name: clientAgentMetricsPortName, ContainerPort: port, Protocol: corev1.ProtocolTCP}}

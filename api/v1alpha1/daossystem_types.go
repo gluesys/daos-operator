@@ -286,6 +286,17 @@ type ClientAgentSpec struct {
 	// HostNetwork runs the agent in the host network namespace (default true).
 	// Set false to serve pod-network clients; see the type comment.
 	HostNetwork *bool `json:"hostNetwork,omitempty"`
+	// HostSSSD mounts the node's /var/lib/sss/pipes read-only into the agent, so
+	// the agent names a client's UID and groups through the node's sssd and
+	// knows the accounts the node knows (LDAP, AD). Without it the agent has
+	// only its own /etc/passwd, and a client running as such an account gets
+	// no credential unless spec.client.clientUserMap lists its UID. Needs an
+	// agent image with the sssd NSS module (daos-agent after 2.8.0-20261124);
+	// on a node that runs no sssd lookups end at once and only local accounts
+	// resolve, as without the option.
+	// A name sssd gives wins over clientUserMap, which the agent uses only for
+	// a UID it cannot resolve.
+	HostSSSD bool `json:"hostSSSD,omitempty"`
 	// Telemetry enables client metrics on this DaemonSet only. Clients must use
 	// hostIPC: true as well as this agent's socket to share DAOS telemetry memory.
 	// Sidecar agents keep the ordinary, telemetry-disabled configuration.
