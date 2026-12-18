@@ -352,8 +352,12 @@ spec:
 	}).WithTimeout(10*time.Minute).Should(BeTrue(), "stand-in sssd on every agent node")
 
 	By("granting the account's group on the pool and on the volume")
-	cont := strings.TrimSpace(run("kubectl", "-n", ilNS, "get", "pvc", "il-data", "-o", "jsonpath={.spec.volumeName}"))
-	Expect(cont).NotTo(BeEmpty())
+	// daos-csi keeps the volume's DaosContainer in the driver's namespace (ns, where
+	// the pool is), not in the PVC's, and names it in the volume context
+	pv := strings.TrimSpace(run("kubectl", "-n", ilNS, "get", "pvc", "il-data", "-o", "jsonpath={.spec.volumeName}"))
+	cont := jsonpath("pv", pv, ".spec.csi.volumeAttributes.crName")
+	Expect(cont).NotTo(BeEmpty(), "daos-csi names the DaosContainer in the volume context")
+	Expect(jsonpath("pv", pv, ".spec.csi.volumeAttributes.namespace")).To(Equal(ns), "the DaosContainer's namespace")
 	for _, g := range []struct{ kind, name, acl string }{
 		{"daospool", "e2epool", `["A::OWNER@:rw","A:G:GROUP@:rw","A:G:e2egrp@:rw"]`},
 		{"daoscontainer", cont, `["A::OWNER@:rwdtTaAo","A:G:GROUP@:rwtT","A:G:e2egrp@:rwtT"]`},
