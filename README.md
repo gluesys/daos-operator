@@ -513,6 +513,34 @@ then every 30 minutes. For alert rules, the operator's metrics endpoint
   expr: daos_operator_system_ranks_down_seconds > 600
 ```
 
+With `metrics.enabled=true` the chart puts the endpoint behind the Service
+`<release>-metrics` (labels `app.kubernetes.io/name: daos-operator`,
+`app.kubernetes.io/component: metrics`). With the default `metrics.secure=true` it
+serves HTTPS with a self-signed certificate and authorizes each scrape: the scraping
+service account needs `get` on the non-resource URL `/metrics` (the Prometheus role of
+kube-prometheus-stack has it).
+
+```yaml
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: daos-operator
+  namespace: daos-system
+  labels: {release: kube-prometheus-stack}   # what your Prometheus selects
+spec:
+  selector:
+    matchLabels: {app.kubernetes.io/name: daos-operator, app.kubernetes.io/component: metrics}
+  endpoints:
+    - port: metrics
+      scheme: https
+      bearerTokenFile: /var/run/secrets/kubernetes.io/serviceaccount/token
+      tlsConfig: {insecureSkipVerify: true}
+```
+
+The CSI controller's Service `daos-csi-controller-metrics` (`csi.metrics.enabled`) is
+labelled `app.kubernetes.io/name: daos-csi`, `app.kubernetes.io/component: controller-metrics`
+and serves plain HTTP.
+
 ### A pool someone else manages
 
 `spec.external: true` makes a DaosPool a read-only view of a pool that is

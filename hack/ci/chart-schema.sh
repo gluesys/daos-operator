@@ -59,6 +59,17 @@ for values in "$chart"/ci/*-values.yaml; do
         fi
     done
 done
+# metrics Services carry labels, so a ServiceMonitor can select them (a Service without
+# labels cannot be picked by any selector)
+svclabels=$(helm template daos-operator "$chart" -n daos-system -f "$chart/ci/csi-values.yaml" \
+        --set metrics.enabled=true --set csi.metrics.enabled=true 2>&1 | python3 -c 'import sys, yaml
+want = {"daos-operator-metrics": {"app.kubernetes.io/name": "daos-operator", "app.kubernetes.io/component": "metrics"},
+        "daos-csi-controller-metrics": {"app.kubernetes.io/name": "daos-csi", "app.kubernetes.io/component": "controller-metrics"}}
+got = {d["metadata"]["name"]: d["metadata"].get("labels") or {} for d in yaml.safe_load_all(sys.stdin)
+       if d and d.get("kind") == "Service" and d["metadata"]["name"] in want}
+bad = [n for n, w in want.items() if n not in got or any(got[n].get(k) != v for k, v in w.items())]
+print("ok" if not bad else "bad: %s %s" % (bad, got))' 2>&1)
+if [ "$svclabels" = ok ]; then echo "ok    metrics Services carry selectable labels"; else echo "FAIL  metrics Service labels: $svclabels"; fail=1; fi
 # CSI node update strategy (MR !124 review): an upgrade with --reuse-values keeps the old values,
 # which have no nodeUpdateStrategy, and Kubernetes takes maxUnavailable as a number or a percentage.
 strategy() {

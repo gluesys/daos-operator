@@ -4,6 +4,10 @@ kind: Service
 metadata:
   name: {{ include "daos-operator.fullname" . }}-metrics
   namespace: {{ .Release.Namespace }}
+  # labels a ServiceMonitor's selector can match
+  labels:
+    {{- include "daos-operator.labels" . | nindent 4 }}
+    app.kubernetes.io/component: metrics
 spec:
   selector:
     {{- include "daos-operator.selectorLabels" . | nindent 4 }}
@@ -44,6 +48,11 @@ kind: Service
 metadata:
   name: daos-csi-controller-metrics
   namespace: {{ .Release.Namespace }}
+  labels:
+    app.kubernetes.io/name: daos-csi
+    app.kubernetes.io/component: controller-metrics
+    app.kubernetes.io/instance: {{ .Release.Name }}
+    app.kubernetes.io/managed-by: {{ .Release.Service }}
 spec:
   selector:
     app.kubernetes.io/name: daos-csi
