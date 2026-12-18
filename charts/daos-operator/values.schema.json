@@ -46,6 +46,10 @@
         },
         "secure": {
           "type": "boolean"
+        },
+        "certSecret": {
+          "type": "string",
+          "description": "a kubernetes.io/tls Secret in the release namespace (tls.crt, tls.key) served on the HTTPS endpoint, issued for <release>-metrics.<namespace>.svc (cert-manager, or your own CA). Empty: the operator makes a self-signed certificate at each start, which a scraper cannot verify."
         }
       },
       "description": "Managed Service for the operator endpoint. HTTPS + Kubernetes auth by default."

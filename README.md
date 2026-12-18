@@ -516,9 +516,30 @@ then every 30 minutes. For alert rules, the operator's metrics endpoint
 With `metrics.enabled=true` the chart puts the endpoint behind the Service
 `<release>-metrics` (labels `app.kubernetes.io/name: daos-operator`,
 `app.kubernetes.io/component: metrics`). With the default `metrics.secure=true` it
-serves HTTPS with a self-signed certificate and authorizes each scrape: the scraping
-service account needs `get` on the non-resource URL `/metrics` (the Prometheus role of
+serves HTTPS and authorizes each scrape: the scraper sends its service account token,
+and that account needs `get` on the non-resource URL `/metrics` (the Prometheus role of
 kube-prometheus-stack has it).
+
+A token must only go to a server the scraper has verified. Give the endpoint a
+certificate for the Service name, in a `kubernetes.io/tls` Secret in the release
+namespace, and name it in `metrics.certSecret`; without one the operator serves a
+self-signed certificate made at each start, which nothing can verify. With
+cert-manager:
+
+```yaml
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata: {name: daos-operator-metrics, namespace: daos-system}
+spec:
+  secretName: daos-operator-metrics-cert
+  dnsNames: [daos-operator-metrics.daos-system.svc]
+  issuerRef: {name: <your issuer>, kind: ClusterIssuer}
+```
+
+```sh
+helm upgrade daos-operator ... --set metrics.enabled=true \
+  --set metrics.certSecret=daos-operator-metrics-cert
+```
 
 ```yaml
 apiVersion: monitoring.coreos.com/v1
@@ -534,8 +555,14 @@ spec:
     - port: metrics
       scheme: https
       bearerTokenFile: /var/run/secrets/kubernetes.io/serviceaccount/token
-      tlsConfig: {insecureSkipVerify: true}
+      tlsConfig:
+        serverName: daos-operator-metrics.daos-system.svc
+        ca:
+          secret: {name: daos-operator-metrics-cert, key: ca.crt}
 ```
+
+The operator picks up a renewed certificate without a restart. `metrics.secure=false`
+serves plain HTTP with no authorization, for a cluster where the pod network is trusted.
 
 The CSI controller's Service `daos-csi-controller-metrics` (`csi.metrics.enabled`) is
 labelled `app.kubernetes.io/name: daos-csi`, `app.kubernetes.io/component: controller-metrics`
