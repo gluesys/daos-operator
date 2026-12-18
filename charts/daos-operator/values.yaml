@@ -70,7 +70,7 @@ system:
     namespace: daos-system
     images:
       server: ghcr.io/gluesys/daos-server:2.8.0-20261124-g47deeeda
-      agent: ghcr.io/gluesys/daos-agent:2.8.0-20261124-g47deeeda
+      agent: ghcr.io/gluesys/daos-agent:2.8.0-20261218-gc2017a05
       admin: ghcr.io/gluesys/daos-admin:2.8.0-20261124-g47deeeda
       client: ghcr.io/gluesys/daos-client:2.8.0-20261124-g47deeeda
     placement: dedicated

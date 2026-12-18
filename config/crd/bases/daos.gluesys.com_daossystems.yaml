@@ -196,7 +196,7 @@ spec:
                       knows the accounts the node knows (LDAP, AD). Without it the agent has
                       only its own /etc/passwd, and a client running as such an account gets
                       no credential unless spec.client.clientUserMap lists its UID. Needs an
-                      agent image with the sssd NSS module (daos-agent after 2.8.0-20261124);
+                      agent image with the sssd NSS module (daos-agent 2.8.0-20261218-gc2017a05 or later);
                       on a node that runs no sssd lookups end at once and only local accounts
                       resolve, as without the option.
                       A name sssd gives wins over clientUserMap, which the agent uses only for

@@ -17,6 +17,10 @@
 # published under OPERATOR_TAG. hostprep was missing here, so v0.1.0-rc.4 shipped without
 # it and a public install could not pull it (#15).
 #
+# DAOS_TAG is the tag of the server, admin and client images, AGENT_TAG that of the
+# agent: only the agent image changed for v0.3.8 (the sssd NSS module, daos-images !15),
+# so the others keep their tag and an upgrade does not restart the engines.
+#
 # Needs: docker login ghcr.io with a token carrying write:packages.
 # Afterwards each package must be set to Public once (GitHub defaults to private).
 set -euo pipefail
@@ -24,7 +28,7 @@ set -euo pipefail
 SRC=${SRC_REGISTRY:-registry.gitlab.gluesys.com/exastor}
 DST=${DST_REGISTRY:-ghcr.io/${GHCR_OWNER:-gluesys}}
 DRY=${1:-}
-OPERATOR_TAG=${OPERATOR_TAG:-v0.3.7}
+OPERATOR_TAG=${OPERATOR_TAG:-v0.3.8}
 OPERATOR_SRC_TAG=${OPERATOR_SRC_TAG:-$(git rev-parse --short=8 "${OPERATOR_TAG}^{commit}")}
 
 # source path : destination name : tag (source tag:destination tag when they differ)
@@ -33,7 +37,7 @@ IMAGES=(
   "daos-operator/daos-hostprep:daos-hostprep:${OPERATOR_SRC_TAG}:${OPERATOR_TAG}"
   "daos-csi/daos-csi:daos-csi:${CSI_SRC_TAG:-2799ddc5}:${CSI_TAG:-v0.3.7}"
   "daos-images/daos-server:daos-server:${DAOS_TAG:-2.8.0-20261124-g47deeeda}"
-  "daos-images/daos-agent:daos-agent:${DAOS_TAG:-2.8.0-20261124-g47deeeda}"
+  "daos-images/daos-agent:daos-agent:${AGENT_TAG:-2.8.0-20261218-gc2017a05}"
   "daos-images/daos-admin:daos-admin:${DAOS_TAG:-2.8.0-20261124-g47deeeda}"
   "daos-images/daos-client:daos-client:${DAOS_TAG:-2.8.0-20261124-g47deeeda}"
 )
