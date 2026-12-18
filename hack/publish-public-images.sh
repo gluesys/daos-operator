@@ -18,8 +18,13 @@
 # it and a public install could not pull it (#15).
 #
 # DAOS_TAG is the tag of the server, admin and client images, AGENT_TAG that of the
-# agent: only the agent image changed for v0.3.8 (the sssd NSS module, daos-images !15),
-# so the others keep their tag and an upgrade does not restart the engines.
+# agent (DAOS_TAG when only that is given): only the agent image changed for v0.3.8
+# (the sssd NSS module, daos-images !15), so the others keep their tag and an upgrade
+# does not restart the engines.
+#
+# The chart's CSI image defaults to the chart's appVersion, so the CSI build is
+# published under the operator's version even when CSI itself did not change
+# (v0.3.8 is the v0.3.7 build, 2799ddc5).
 #
 # Needs: docker login ghcr.io with a token carrying write:packages.
 # Afterwards each package must be set to Public once (GitHub defaults to private).
@@ -35,9 +40,9 @@ OPERATOR_SRC_TAG=${OPERATOR_SRC_TAG:-$(git rev-parse --short=8 "${OPERATOR_TAG}^
 IMAGES=(
   "daos-operator/daos-operator:daos-operator:${OPERATOR_SRC_TAG}:${OPERATOR_TAG}"
   "daos-operator/daos-hostprep:daos-hostprep:${OPERATOR_SRC_TAG}:${OPERATOR_TAG}"
-  "daos-csi/daos-csi:daos-csi:${CSI_SRC_TAG:-2799ddc5}:${CSI_TAG:-v0.3.7}"
+  "daos-csi/daos-csi:daos-csi:${CSI_SRC_TAG:-2799ddc5}:${CSI_TAG:-v0.3.8}"
   "daos-images/daos-server:daos-server:${DAOS_TAG:-2.8.0-20261124-g47deeeda}"
-  "daos-images/daos-agent:daos-agent:${AGENT_TAG:-2.8.0-20261218-gc2017a05}"
+  "daos-images/daos-agent:daos-agent:${AGENT_TAG:-${DAOS_TAG:-2.8.0-20261218-gc2017a05}}"
   "daos-images/daos-admin:daos-admin:${DAOS_TAG:-2.8.0-20261124-g47deeeda}"
   "daos-images/daos-client:daos-client:${DAOS_TAG:-2.8.0-20261124-g47deeeda}"
 )
