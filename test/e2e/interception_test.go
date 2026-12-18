@@ -299,4 +299,109 @@ spec:
 	setMap(map[string]any{"default": map[string]any{"user": "nobody", "group": "nobody"}})
 	logs = runPod("il-uid-nobody")
 	Expect(logs).NotTo(ContainSubstring("[libioil] Intercepting read"), "nobody@ is not in the default pool ACL")
+
+	hostSSSDCase(runPod, func() { setMap(nil) }, pinned)
 }
+
+// sssAgentImage has the sssd NSS module (daos-images !15); the profiles' agent image predates it.
+var sssAgentImage = envOr("E2E_SSS_AGENT_IMAGE", "registry.gitlab.gluesys.com/exastor/daos-images/daos-agent:2.8.0-20261218-gc2017a05")
+
+// Part of case 15 (spec.clientAgent.hostSSSD). The accounts of a site live in
+// a directory the node reaches through sssd, not in the agent's /etc/passwd.
+// A stand-in sssd on the agent's nodes knows UID 1001 as e2esss, member of
+// e2egrp, and the pool and the volume grant that group. The agent learns the
+// names only once hostSSSD mounts the node's sssd pipes into it: before that
+// the reads stay on dfuse, after it they are intercepted -- with no
+// clientUserMap, and through a group the pod's own GID does not name.
+func hostSSSDCase(runPod func(name string) string, clearMap func(), pinned string) {
+	By("no map, and a stand-in sssd on the agent's nodes that knows UID 1001")
+	clearMap()
+	applyIn(ilNS, fmt.Sprintf(`apiVersion: apps/v1
+kind: DaemonSet
+metadata: {name: il-sssd}
+spec:
+  selector: {matchLabels: {app: il-sssd}}
+  template:
+    metadata: {labels: {app: il-sssd}}
+    spec:
+      %s
+      terminationGracePeriodSeconds: 20
+      containers:
+        - name: sssd
+          image: %s
+          command: [sh, -c, %q]
+          readinessProbe:
+            exec: {command: [sh, -c, "getent -s sss passwd 1001 | grep -q ^e2esss:"]}
+            periodSeconds: 5
+          volumeMounts: [{name: pipes, mountPath: /var/lib/sss/pipes}]
+      volumes: [{name: pipes, hostPath: {path: /var/lib/sss/pipes, type: DirectoryOrCreate}}]`,
+		pinned, envOr("E2E_SSSD_IMAGE", "quay.io/rockylinux/rockylinux:9"), sssdScript))
+	DeferCleanup(func() {
+		// before the namespace goes: the stand-in removes its sockets from the node when it stops
+		_, _ = runE("kubectl", "-n", ilNS, "delete", "daemonset", "il-sssd", "--wait=true", "--timeout=2m")
+		Eventually(func() string {
+			out, _ := runE("kubectl", "-n", ilNS, "get", "pods", "-l", "app=il-sssd", "-o", "name")
+			return strings.TrimSpace(out)
+		}).WithTimeout(2 * time.Minute).Should(BeEmpty())
+	})
+	Eventually(func() bool {
+		st, _ := runE("kubectl", "-n", ilNS, "get", "daemonset", "il-sssd", "-o",
+			`jsonpath={.status.desiredNumberScheduled} {.status.numberReady}`)
+		f := strings.Fields(st)
+		return len(f) == 2 && f[0] == f[1] && f[0] != "0"
+	}).WithTimeout(10*time.Minute).Should(BeTrue(), "stand-in sssd on every agent node")
+
+	By("granting the account's group on the pool and on the volume")
+	cont := strings.TrimSpace(run("kubectl", "-n", ilNS, "get", "pvc", "il-data", "-o", "jsonpath={.spec.volumeName}"))
+	Expect(cont).NotTo(BeEmpty())
+	for _, g := range []struct{ kind, name, acl string }{
+		{"daospool", "e2epool", `["A::OWNER@:rw","A:G:GROUP@:rw","A:G:e2egrp@:rw"]`},
+		{"daoscontainer", cont, `["A::OWNER@:rwdtTaAo","A:G:GROUP@:rwtT","A:G:e2egrp@:rwtT"]`},
+	} {
+		kubectl("patch", g.kind, g.name, "--type", "merge", "-p", `{"spec":{"acl":`+g.acl+`}}`)
+		Eventually(func() string {
+			return jsonpath(g.kind, g.name, ".status.appliedACLHash") + "/" + jsonpath(g.kind, g.name, ".status.operation")
+		}).WithTimeout(5*time.Minute).Should(MatchRegexp(`^.+/$`), "%s/%s ACL written", g.kind, g.name)
+	}
+
+	By("an agent that does not ask the node's sssd: no name for the UID, the reads stay on dfuse")
+	logs := runPod("il-uid-nosss")
+	Expect(logs).NotTo(ContainSubstring("[libioil] Intercepting read"), "the agent's own /etc/passwd has no UID 1001")
+
+	By("hostSSSD: the agent names the UID and its groups through the node's sssd, the reads are intercepted")
+	before := jsonpath("daossystem", sysName, ".spec.images.agent")
+	patch, _ := json.Marshal(map[string]any{"spec": map[string]any{
+		"images": map[string]any{"agent": sssAgentImage}, "clientAgent": map[string]any{"hostSSSD": true}}})
+	kubectl("patch", "daossystem", sysName, "--type", "merge", "-p", string(patch))
+	DeferCleanup(func() {
+		restore, _ := json.Marshal(map[string]any{"spec": map[string]any{
+			"images": map[string]any{"agent": before}, "clientAgent": map[string]any{"hostSSSD": nil}}})
+		kubectl("patch", "daossystem", sysName, "--type", "merge", "-p", string(restore))
+	})
+	Eventually(func() string {
+		return jsonpath("daemonset", sysName+"-agent", `.spec.template.spec.volumes[?(@.name=="sss-pipes")].hostPath.path`)
+	}).WithTimeout(3 * time.Minute).Should(Equal("/var/lib/sss/pipes"))
+	Eventually(func() bool {
+		st, _ := kubectlE("get", "daemonset", sysName+"-agent", "-o",
+			`jsonpath={.metadata.generation} {.status.observedGeneration} {.status.desiredNumberScheduled} {.status.updatedNumberScheduled} {.status.numberAvailable}`)
+		f := strings.Fields(st)
+		return len(f) == 5 && f[0] == f[1] && f[2] == f[3] && f[3] == f[4] && f[2] != "0"
+	}).WithTimeout(8*time.Minute).Should(BeTrue(), "agent rollout")
+	Eventually(func() string { return condStatus("ClientAgent") }).WithTimeout(5 * time.Minute).Should(Equal("True"))
+	logs = runPod("il-uid-sss")
+	Expect(logs).To(ContainSubstring("[libioil] Intercepting read"), "e2esss is in e2egrp, which the pool and the volume grant")
+}
+
+// sssdScript runs sssd over the container's own passwd and group files (the
+// proxy provider), which stands in for a directory. It refuses a node that
+// has an sssd of its own, and takes its sockets away when it stops.
+const sssdScript = `set -e
+p=/var/lib/sss/pipes
+if [ -e $p/nss ]; then echo "$p/nss exists: this node has an sssd (or a stand-in left its socket)"; exit 1; fi
+dnf -y -q install sssd-common sssd-proxy sssd-client
+groupadd -g 1001 e2esss; groupadd -g 30001 e2egrp; useradd -u 1001 -g 1001 -G e2egrp e2esss
+printf '[sssd]\nservices = nss\ndomains = proxy\n[nss]\n[domain/proxy]\nid_provider = proxy\nproxy_lib_name = files\nproxy_pam_target = none\nauth_provider = none\n' > /etc/sssd/sssd.conf
+chmod 600 /etc/sssd/sssd.conf
+sssd -i -d 2 &
+trap 'kill $! 2>/dev/null; wait; rm -rf $p/nss $p/private; exit 0' TERM INT
+wait`

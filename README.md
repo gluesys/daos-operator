@@ -609,7 +609,7 @@ spec:
 daos pool update-acl <pool> -e A::alice@:r
 ```
 
-It needs a `daos-agent` image later than `2.8.0-20261124` (the module is in the image
+It needs the `daos-agent` image `2.8.0-20261218-gc2017a05` or later (the module is in the image
 from then on; with an older image the mount changes nothing). A node without sssd still
 runs its agent: lookups there end at once and only local accounts resolve. A UID sssd
 resolves never uses `clientUserMap`; the two can be combined for UIDs the directory does
