@@ -20,6 +20,8 @@ CHART = Path(__file__).resolve().parent.parent / "charts" / "daos-operator"
 PASSTHROUGH = {("system", "spec"): "DaosSystem spec, passed through as-is and validated by the CRD"}
 # Paths whose value may take more than the one type the default has.
 INT_OR_PERCENT = {("csi", "nodeUpdateStrategy", "rollingUpdate", "maxUnavailable")}
+# a Go duration ("5m", "0s"), or a bare 0 for never: --set makes 0 a number
+DURATION_OR_ZERO = {("csi", "mountPod", "hungRestart")}
 KEY = re.compile(r"^(\s*)([A-Za-z0-9_.-]+):(.*)$")
 
 
@@ -53,6 +55,8 @@ def schema_for(value, path, desc):
         node = {"type": "object", "description": PASSTHROUGH[path]}
     elif path in INT_OR_PERCENT:  # an IntOrString in the Kubernetes API: 1 or "10%"
         node = {"type": ["integer", "string"], "pattern": "^[0-9]+%$"}
+    elif path in DURATION_OR_ZERO:
+        node = {"type": ["string", "integer"], "minimum": 0, "maximum": 0}
     elif isinstance(value, dict):
         node = {"type": "object", "additionalProperties": True}
         if value:

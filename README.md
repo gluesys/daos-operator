@@ -477,6 +477,42 @@ target is back and rebuild has finished. Watch for the `ContainerUnclean` and
 > `status` field that Helm will not add to an existing install, because Helm
 > never upgrades `crds/`. Apply the CRDs first (see [Upgrade](#upgrade)).
 
+### When ranks drop out and come back
+
+The operator starts engines that died under a Ready server pod (`dmg system
+start`), and it also brings back an engine that is still running but that the
+management service marked `excluded`. That happens when the network splits: the
+ranks the management service could not reach are excluded, and when the link
+returns their engines are alive but outside the system. A plain start does
+nothing for them, so when a start DAOS accepted leaves a rank excluded, the next
+attempt runs `dmg system stop --force` on that rank and then starts it, and it
+rejoins. Pool membership is not touched: a pool that excluded the rank's targets
+still waits for `kubectl daos rank reintegrate`.
+
+An attempt the management service never received does not count. After three
+attempts the operator says so (`EngineRestartGaveUp`) and keeps trying every 30
+minutes, because an outage can outlast the first attempts.
+
+A pool whose pool-service replicas sit mostly on the ranks that dropped out loses
+its quorum: its query and all I/O on it hang until those ranks are back. Kubernetes
+keeps events for only an hour, so the operator repeats the warning while it lasts.
+`PoolUnanswered` (DaosPool) and `RanksDown` (DaosSystem) come after 10 minutes and
+then every 30 minutes. For alert rules, the operator's metrics endpoint
+(`metricsBindAddress`) exports these gauges:
+
+| Metric | Meaning |
+|---|---|
+| `daos_operator_pool_unanswered_seconds{pool}` | how long DAOS has not answered the pool's query (0 when it answers) |
+| `daos_operator_system_ranks_down{system}` | ranks not joined, not counting ranks stopped or admin-excluded on purpose |
+| `daos_operator_system_ranks_down_seconds{system}` | how long the system has been not Ready with ranks down |
+
+```yaml
+- alert: DaosPoolUnanswered
+  expr: daos_operator_pool_unanswered_seconds > 600
+- alert: DaosRanksDown
+  expr: daos_operator_system_ranks_down_seconds > 600
+```
+
 ### A pool someone else manages
 
 `spec.external: true` makes a DaosPool a read-only view of a pool that is

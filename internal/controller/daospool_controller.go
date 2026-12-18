@@ -240,6 +240,9 @@ func (r *DaosPoolReconciler) Reconcile(ctx context.Context, req ctrl.Request) (c
 	log := logf.FromContext(ctx)
 	pool := &daosv1alpha1.DaosPool{}
 	if err := r.Get(ctx, req.NamespacedName, pool); err != nil {
+		if apierrors.IsNotFound(err) {
+			forgetPool(req.Name)
+		}
 		return ctrl.Result{}, client.IgnoreNotFound(err)
 	}
 	status := *pool.Status.DeepCopy()
@@ -860,6 +863,7 @@ func (r *DaosPoolReconciler) pollOp(ctx context.Context, pool *daosv1alpha1.Daos
 
 // finalize decides what deletion of the DaosPool means for the DAOS pool.
 func (r *DaosPoolReconciler) finalize(ctx context.Context, pool *daosv1alpha1.DaosPool, sys *daosv1alpha1.DaosSystem, ns string, status daosv1alpha1.DaosPoolStatus) (ctrl.Result, error) {
+	forgetPool(pool.Name) // not probed any more
 	if !controllerutil.ContainsFinalizer(pool, daosv1alpha1.FinalizerPool) {
 		return ctrl.Result{}, nil
 	}
@@ -928,6 +932,7 @@ func (r *DaosPoolReconciler) finalize(ctx context.Context, pool *daosv1alpha1.Da
 }
 
 func (r *DaosPoolReconciler) updateStatus(ctx context.Context, pool *daosv1alpha1.DaosPool, st daosv1alpha1.DaosPoolStatus, requeue time.Duration) (ctrl.Result, error) {
+	r.noteUnanswered(pool, &st)
 	err := retry.RetryOnConflict(retry.DefaultBackoff, func() error {
 		latest := &daosv1alpha1.DaosPool{}
 		if err := r.Get(ctx, types.NamespacedName{Name: pool.Name}, latest); err != nil {
@@ -943,6 +948,35 @@ func (r *DaosPoolReconciler) updateStatus(ctx context.Context, pool *daosv1alpha
 		return ctrl.Result{RequeueAfter: requeue}, nil
 	}
 	return ctrl.Result{}, nil
+}
+
+// noteUnanswered exports how long DAOS has not answered the pool's query and warns about it
+// past outageWarnAfter, again every outageWarnEvery (outage.go).
+func (r *DaosPoolReconciler) noteUnanswered(pool *daosv1alpha1.DaosPool, st *daosv1alpha1.DaosPoolStatus) {
+	if !pool.DeletionTimestamp.IsZero() {
+		forgetPool(pool.Name)
+		return
+	}
+	reason, msg, _, down := poolUnanswered(st)
+	// the hint for a first look after an operator restart comes from the status stored before
+	// this reconcile, and only when it already said DAOS did not answer: an Unknown that was
+	// Querying until now keeps its time when it turns ProbeFailed
+	var hint time.Time
+	if _, _, storedSince, stored := poolUnanswered(&pool.Status); stored {
+		hint = storedSince
+	}
+	now := time.Now()
+	since, warn := outageCheck("pool/"+pool.Name, now, down, hint)
+	if !down {
+		poolUnansweredSeconds.WithLabelValues(pool.Name).Set(0)
+		return
+	}
+	poolUnansweredSeconds.WithLabelValues(pool.Name).Set(now.Sub(since).Seconds())
+	if warn {
+		r.event(pool, corev1.EventTypeWarning, "PoolUnanswered", fmt.Sprintf("DAOS has not answered the query of pool %s for %s (%s: %s). "+
+			"I/O on it is likely stuck too: check the system's ranks (kubectl get daossystem) and whether the pool service "+
+			"has a quorum (its replicas are in dmg pool query's svc_ranks)", poolLabel(pool), now.Sub(since).Round(time.Minute), reason, msg))
+	}
 }
 
 // SetupWithManager sets up the controller with the Manager.

@@ -193,6 +193,26 @@ print("ok" if ok else "bad: " + args)' 2>&1)
         if [ "$got" = "$want" ]; then echo "ok    csi maxVolumesPerNode ${args#$out/} -> ${want:-no flag}"
         else echo "FAIL  csi maxVolumesPerNode ${args#$out/}: '$got', want '${want:-no flag}'"; fail=1; fi
     done
+    # csi.mountPod.hungRestart passes --mount-hung-restart (after daos-csi v0.3.6): refused when
+    # the image's whole-SemVer tag predates it, trusted otherwise, nothing passed when empty
+    hungrestart() { local dir=$1; shift; res=$(helm template daos-operator "$dir" -n daos-system -f "$chart/ci/csi-mountpod-values.yaml" "$@" 2>&1) && rc=0 || rc=$?
+        if [ $rc -ne 0 ] && grep -q "needs a daos-csi image with --mount-hung-restart" <<<"$res"; then echo refused
+        elif [ $rc -ne 0 ] && grep -q "values don't meet the specifications of the schema" <<<"$res"; then echo schema
+        elif [ $rc -ne 0 ]; then echo "failed: $(tail -1 <<<"$res")"
+        else grep -o -e '--mount-hung-restart=[^"]*' <<<"$res" | head -1 || true; fi; }
+    for case in "$ste_chart --set csi.image.tag= --set csi.mountPod.hungRestart=2m|refused" \
+                "$ste_chart --set csi.image.tag=v0.3.6 --set csi.mountPod.hungRestart=2m|refused" \
+                "$ste_chart --set csi.image.tag=v0.3.7 --set csi.mountPod.hungRestart=2m|--mount-hung-restart=2m" \
+                "$ste_chart --set csi.image.tag=v0.3.6_hotfix --set csi.mountPod.hungRestart=0s|--mount-hung-restart=0s" \
+                "$ste_chart --set csi.image.tag=v0.3.6 --set csi.mountPod.hungRestart=0s|refused" \
+                "$ste_chart --set csi.image.tag=v0.3.7 --set csi.mountPod.hungRestart=0|--mount-hung-restart=0" \
+                "$ste_chart --set csi.image.tag=v0.3.7 --set csi.mountPod.hungRestart=5|schema" \
+                "$ste_chart --set csi.image.tag=stattimeout-d3d85c8 --set csi.mountPod.hungRestart=2m|--mount-hung-restart=2m" \
+                "$ste_chart --set csi.image.tag=v0.3.7|"; do
+        args="${case%%|*}"; want="${case#*|}"; got=$(hungrestart $args)
+        if [ "$got" = "$want" ]; then echo "ok    csi hungRestart ${args#$out/} -> ${want:-no flag}"
+        else echo "FAIL  csi hungRestart ${args#$out/}: '$got', want '${want:-no flag}'"; fail=1; fi
+    done
     # csi TLS: the node plugin's agent sidecar (agent set) and its daos-csi container (admin set)
     # get <system>-certs whenever this release's own system runs with TLS (allowInsecure false),
     # whatever csi.tls says; for a system made elsewhere (csi.system) only csi.tls turns them on.
