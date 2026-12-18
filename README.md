@@ -591,6 +591,33 @@ through dfuse without a map, is intercepted with `1001` mapped to a principal th
 which no ACL grants. UIDs the agent can resolve itself never use the map. The client agent DaemonSet rolls on a change; CSI node plugin pods read the new map
 only when they are recreated.
 
+Where the nodes already resolve the accounts through sssd (LDAP, AD), the node agents can
+ask it instead of keeping a map: `spec.clientAgent.hostSSSD: true` mounts the node's
+`/var/lib/sss/pipes` read-only into the agent DaemonSet, and the agent image's sssd NSS
+module (no daemon in the pod) gets user, primary group and supplementary groups from the
+node's sssd. The principals are then the directory's own names, so the ACLs read as on a
+host client:
+
+```yaml
+spec:
+  clientAgent:
+    enabled: true
+    hostSSSD: true
+```
+
+```sh
+daos pool update-acl <pool> -e A::alice@:r
+```
+
+It needs a `daos-agent` image later than `2.8.0-20261124` (the module is in the image
+from then on; with an older image the mount changes nothing). A node without sssd still
+runs its agent: lookups there end at once and only local accounts resolve. A UID sssd
+resolves never uses `clientUserMap`; the two can be combined for UIDs the directory does
+not hold. The mount is only on the node agents: the agents beside the operator's Jobs, S3
+gateways and CSI node plugin serve root clients. Turning it on or off rolls the agent
+DaemonSet: clients that hold a pool connection keep running, and one that connects while
+its node's agent restarts fails and has to retry.
+
 ## Requirements
 
 - Kubernetes 1.29+ (native sidecars)
