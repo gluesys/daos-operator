@@ -860,10 +860,12 @@ var _ = Describe("DaosSystem Controller", func() {
 		Expect(ds.Spec.Template.Spec.HostIPC).To(BeTrue())
 		Expect(ds.Spec.Template.Spec.HostPID).To(BeTrue())
 		Expect(ds.Spec.Template.Spec.Containers[0].Ports[0].ContainerPort).To(Equal(int32(9192)))
-		// an exporter that lost its bind does not try again: liveness covers it
+		// an exporter that lost its bind does not try again: once the port is
+		// free, liveness restarts the agent; a listener's HTTP answer is not judged
 		probe := strings.Join(ds.Spec.Template.Spec.Containers[0].LivenessProbe.Exec.Command, " ")
 		Expect(probe).To(ContainSubstring("/var/run/daos_agent/daos_agent.sock"))
-		Expect(probe).To(ContainSubstring("http://127.0.0.1:9192/metrics"))
+		Expect(probe).To(ContainSubstring(":23E8 [0-9A-F]+:0000 0A "), "9192 in /proc/net/tcp")
+		Expect(probe).NotTo(ContainSubstring("curl"))
 		hash := ds.Spec.Template.Annotations["daos.gluesys.com/agent-config-hash"]
 		Expect(hash).NotTo(BeEmpty())
 		cm := &corev1.ConfigMap{}
@@ -883,7 +885,7 @@ var _ = Describe("DaosSystem Controller", func() {
 		Expect(k8sClient.Get(ctx, key, ds)).To(Succeed())
 		Expect(ds.Spec.Template.Annotations["daos.gluesys.com/agent-config-hash"]).NotTo(Equal(hash))
 		Expect(ds.Spec.Template.Spec.Containers[0].Ports[0].ContainerPort).To(Equal(int32(9292)))
-		Expect(strings.Join(ds.Spec.Template.Spec.Containers[0].LivenessProbe.Exec.Command, " ")).To(ContainSubstring("127.0.0.1:9292/metrics"))
+		Expect(strings.Join(ds.Spec.Template.Spec.Containers[0].LivenessProbe.Exec.Command, " ")).To(ContainSubstring(":244C [0-9A-F]+:0000 0A "))
 		sys = getSys()
 		sys.Spec.ClientAgent.Telemetry.Enabled = false
 		Expect(k8sClient.Update(ctx, sys)).To(Succeed())
