@@ -288,7 +288,9 @@ type ClientAgentSpec struct {
 	HostNetwork *bool `json:"hostNetwork,omitempty"`
 	// HostSSSD mounts the node's /var/lib/sss/pipes read-only into the agent, so
 	// the agent names a client's UID and groups through the node's sssd and
-	// knows the accounts the node knows (LDAP, AD). Without it the agent has
+	// knows the accounts that sssd knows (LDAP, AD). Accounts only in the
+	// node's own /etc/passwd stay unknown: the agent reads its image's files,
+	// not the node's (map those with clientUserMap). Without it the agent has
 	// only its own /etc/passwd, and a client running as such an account gets
 	// no credential unless spec.client.clientUserMap lists its UID. Needs an
 	// agent image with the sssd NSS module (daos-agent 2.8.0-20261218-gc2017a05 or later);

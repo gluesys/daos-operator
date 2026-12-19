@@ -57,6 +57,15 @@ and `kubectl apply` or `replace` refuse the whole change instead (`field not dec
 in schema`, `strict decoding error`). Helm 4's default, `--server-side=auto`, keeps the
 method the release was last applied with.
 
+**Turn on new fields in a second upgrade.** One `helm upgrade` changes the operator
+Deployment and the chart's DaosSystem together, and the old operator keeps running
+until the new one takes over: it sees the changed DaosSystem first and reconciles it
+with what it knows, ignoring the fields it does not know. Workloads then roll twice,
+once from the old operator and once from the new (the client agent DaemonSet did on the
+v0.3.7 to v0.3.8 upgrade with `clientAgent.hostSSSD`). Upgrade with your current values
+first, wait for `kubectl -n daos-system rollout status deploy/daos-operator`, and only
+then set the new release's fields with another `helm upgrade`.
+
 Upgrading the release replaces the operator; it does not restart the engines. A new
 `spec.images.server` only reports `Upgrading=Pending`. The full-stop engine upgrade
 starts when you approve it with `kubectl daos system upgrade <system> [--image I] --yes`, after
@@ -666,7 +675,11 @@ daos pool update-acl <pool> -e A::alice@:r
 
 It needs the `daos-agent` image `2.8.0-20261218-gc2017a05` or later (the module is in the image
 from then on; with an older image the mount changes nothing). A node without sssd still
-runs its agent: lookups there end at once and only local accounts resolve. A UID sssd
+runs its agent: lookups there end at once and only the image's own accounts resolve.
+Only the UIDs the node's sssd knows get a name: an account that exists only in the
+node's `/etc/passwd` is not seen (the agent reads its image's files, not the node's), so
+such a client gets no credential (`-1025`) unless `clientUserMap` lists it, and where a
+local account shares its UID with a directory account the directory's name wins. A UID sssd
 resolves never uses `clientUserMap`; the two can be combined for UIDs the directory does
 not hold. The mount is only on the node agents: the agents beside the operator's Jobs, S3
 gateways and CSI node plugin serve root clients. Turning it on or off rolls the agent

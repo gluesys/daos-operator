@@ -860,6 +860,10 @@ var _ = Describe("DaosSystem Controller", func() {
 		Expect(ds.Spec.Template.Spec.HostIPC).To(BeTrue())
 		Expect(ds.Spec.Template.Spec.HostPID).To(BeTrue())
 		Expect(ds.Spec.Template.Spec.Containers[0].Ports[0].ContainerPort).To(Equal(int32(9192)))
+		// an exporter that lost its bind does not try again: liveness covers it
+		probe := strings.Join(ds.Spec.Template.Spec.Containers[0].LivenessProbe.Exec.Command, " ")
+		Expect(probe).To(ContainSubstring("/var/run/daos_agent/daos_agent.sock"))
+		Expect(probe).To(ContainSubstring("http://127.0.0.1:9192/metrics"))
 		hash := ds.Spec.Template.Annotations["daos.gluesys.com/agent-config-hash"]
 		Expect(hash).NotTo(BeEmpty())
 		cm := &corev1.ConfigMap{}
@@ -879,6 +883,7 @@ var _ = Describe("DaosSystem Controller", func() {
 		Expect(k8sClient.Get(ctx, key, ds)).To(Succeed())
 		Expect(ds.Spec.Template.Annotations["daos.gluesys.com/agent-config-hash"]).NotTo(Equal(hash))
 		Expect(ds.Spec.Template.Spec.Containers[0].Ports[0].ContainerPort).To(Equal(int32(9292)))
+		Expect(strings.Join(ds.Spec.Template.Spec.Containers[0].LivenessProbe.Exec.Command, " ")).To(ContainSubstring("127.0.0.1:9292/metrics"))
 		sys = getSys()
 		sys.Spec.ClientAgent.Telemetry.Enabled = false
 		Expect(k8sClient.Update(ctx, sys)).To(Succeed())
@@ -887,6 +892,7 @@ var _ = Describe("DaosSystem Controller", func() {
 		Expect(ds.Spec.Template.Spec.HostIPC).To(BeFalse())
 		Expect(ds.Spec.Template.Spec.HostPID).To(BeFalse())
 		Expect(ds.Spec.Template.Spec.Containers[0].Ports).To(BeEmpty())
+		Expect(ds.Spec.Template.Spec.Containers[0].LivenessProbe.Exec.Command).To(Equal([]string{"test", "-S", "/var/run/daos_agent/daos_agent.sock"}))
 		// without telemetry the hash follows the shared config, so its changes still roll the agents
 		plain := ds.Spec.Template.Annotations["daos.gluesys.com/agent-config-hash"]
 		Expect(plain).NotTo(BeEmpty())
