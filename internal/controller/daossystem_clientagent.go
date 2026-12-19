@@ -257,6 +257,16 @@ func (r *DaosSystemReconciler) ensureClientAgent(ctx context.Context, sys *daosv
 		}
 		if telemetry {
 			c.Ports = []corev1.ContainerPort{{Name: clientAgentMetricsPortName, ContainerPort: port, Protocol: corev1.ProtocolTCP}}
+			// daos_agent logs a failed bind of its exporter and runs on without
+			// it, never trying again: on a host network the port can still be
+			// held for a moment by the agent this pod replaces. Once nothing
+			// listens on the port any more, restarting the container lets the
+			// exporter bind. Whatever answers on the port is not judged: while
+			// another process holds it a restart could not bind either, and an
+			// HTTP check would take that process for the exporter (or, if it
+			// answered with an error, restart a healthy agent over and over).
+			c.LivenessProbe.Exec.Command = []string{"sh", "-c", fmt.Sprintf(
+				"test -S %s/daos_agent.sock && grep -qE ':%04X [0-9A-F]+:0000 0A ' /proc/net/tcp /proc/net/tcp6", agentSocketDir, port)}
 		}
 		if s := adminCertsSecret(sys); s != "" {
 			pod.Volumes = append(pod.Volumes, corev1.Volume{Name: "certs", VolumeSource: corev1.VolumeSource{
