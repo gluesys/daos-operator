@@ -380,9 +380,30 @@ spec:
 	// Case 14. Snapshots (DaosContainerSnapshot). DAOS 2.8 has no rollback, so a snapshot is
 	// only useful if it really holds the old data and goes away when asked. The read-only claim
 	// (spec.volume) is mounted by daos-csi at the snapshot epoch. The source volume also grows
-	// once (csi.expansion): on upstream DAOS that moves spec.spaceLimit and the PVC size only.
+	// once (csi.expansion): spec.spaceLimit follows the PVC; the exastor build enforces it as the
+	// container's space_limit, upstream DAOS has no container quota and says so (ADR-005).
 	It("grows a volume, snapshots it, keeps the old data in it, restores a writable copy, destroys it on approval, prunes by policy and serves CSI VolumeSnapshots (case 14)", func() {
 		client := jsonpath("daossystem", sysName, ".spec.images.client")
+		// the edition the server image is expected to report: the exastor builds carry
+		// "-exastor-" in their tag (daos-images !16); E2E_DAOS_EDITION overrides it
+		edition := "upstream"
+		if strings.Contains(jsonpath("daossystem", sysName, ".spec.images.server"), "-exastor-") {
+			edition = "extended"
+		}
+		edition = envOr("E2E_DAOS_EDITION", edition)
+		spaceLimitHolds := func(name, bytes string) {
+			GinkgoHelper()
+			Expect(jsonpath("daoscontainer", name, ".status.edition")).To(Equal(edition))
+			reason := func() string {
+				return jsonpath("daoscontainer", name, `.status.conditions[?(@.type=="SpaceLimit")].reason`)
+			}
+			if edition != "extended" {
+				Eventually(reason).WithTimeout(2 * time.Minute).Should(Equal("Unsupported"))
+				return
+			}
+			Eventually(reason).WithTimeout(2 * time.Minute).Should(Equal("Applied"))
+			Expect(jsonpath("daoscontainer", name, ".status.appliedSpaceLimit")).To(Equal(bytes))
+		}
 		sel := envOr("E2E_CLIENT_SELECTOR", "daos.gluesys.com/client=true")
 		k, v, _ := strings.Cut(sel, "=")
 		pod := func(name, claim string, readOnly bool, script string) string {
@@ -429,13 +450,13 @@ spec:
 		Expect(cont).NotTo(BeEmpty(), "daos-csi names the DaosContainer in the volume context")
 		Expect(jsonpath("daoscontainer", cont, ".spec.spaceLimit")).To(Equal("1073741824"), "daos-csi caps the container at the PVC size")
 
-		By("growing the volume online: spec.spaceLimit follows, upstream DAOS says Unsupported and the PVC still grows")
+		By("growing the volume online: spec.spaceLimit follows (applied, or Unsupported on upstream DAOS) and the PVC grows")
 		kubectl("patch", "pvc", "e2e-snap-src", "--type=merge", "-p", `{"spec":{"resources":{"requests":{"storage":"2Gi"}}}}`)
 		start := time.Now()
 		Eventually(func() string { return jsonpath("pvc", "e2e-snap-src", ".status.capacity.storage") }).WithTimeout(3 * time.Minute).Should(Equal("2Gi"))
 		recordDuration("volume expand", time.Since(start))
 		Expect(jsonpath("daoscontainer", cont, ".spec.spaceLimit")).To(Equal("2147483648"))
-		Expect(jsonpath("daoscontainer", cont, `.status.conditions[?(@.type=="SpaceLimit")].reason`)).To(Equal("Unsupported"))
+		spaceLimitHolds(cont, "2147483648")
 		Expect(jsonpath("pv", pv, ".spec.capacity.storage")).To(Equal("2Gi"))
 
 		By("taking the snapshot")
@@ -474,9 +495,8 @@ spec: {poolRef: e2epool, type: POSIX, fileOclass: SX, dirOclass: S1, redundancyF
 			WithTimeout(10 * time.Minute).Should(Equal("True"))
 		recordDuration("writable restore", time.Since(start))
 		Expect(jsonpath("daoscontainer", "e2e-restored", ".status.restoredFrom")).To(Equal("e2e-snap@" + epoch))
-		// the lane runs upstream DAOS: no container quota, said so, served anyway (ADR-005)
-		Expect(jsonpath("daoscontainer", "e2e-restored", ".status.edition")).To(Equal("upstream"))
-		Expect(jsonpath("daoscontainer", "e2e-restored", `.status.conditions[?(@.type=="SpaceLimit")].reason`)).To(Equal("Unsupported"))
+		// the copy gets its own space_limit; upstream DAOS has none, says so and serves it anyway (ADR-005)
+		spaceLimitHolds("e2e-restored", "1073741824")
 		// a static volume for it: any daos-csi stages pool/container attributes
 		apply(`apiVersion: v1
 kind: PersistentVolume
