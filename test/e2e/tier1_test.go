@@ -351,7 +351,7 @@ spec: {poolRef: e2ekd, type: POSIX, fileOclass: SX, dirOclass: S1, redundancyFac
 kind: DaosSystem
 metadata: {name: daos2}
 spec:
-  version: "2.8.0"
+  version: "2.8.1"
   namespace: daos2-system
   images: {server: %q, agent: %q, admin: %q, client: %q}
   nodeSelector: {kubernetes.io/hostname: %s}
