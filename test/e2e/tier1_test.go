@@ -401,8 +401,13 @@ spec:
 				Eventually(reason).WithTimeout(2 * time.Minute).Should(Equal("Unsupported"))
 				return
 			}
-			Eventually(reason).WithTimeout(2 * time.Minute).Should(Equal("Applied"))
-			Expect(jsonpath("daoscontainer", name, ".status.appliedSpaceLimit")).To(Equal(bytes))
+			// one read for both: after a resize the old Applied stays until the new
+			// space_limit has been set, with the old appliedSpaceLimit beside it
+			Eventually(func() string {
+				out, _ := kubectlE("get", "daoscontainer", name, "-o",
+					`jsonpath={.status.conditions[?(@.type=="SpaceLimit")].reason}/{.status.appliedSpaceLimit}`)
+				return strings.TrimSpace(out)
+			}).WithTimeout(2 * time.Minute).Should(Equal("Applied/" + bytes))
 		}
 		sel := envOr("E2E_CLIENT_SELECTOR", "daos.gluesys.com/client=true")
 		k, v, _ := strings.Cut(sel, "=")
