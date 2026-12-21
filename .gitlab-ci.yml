@@ -28,7 +28,9 @@ variables:
   GIT_DEPTH: "20"
   # daos-images 의 CI 가 한 태그로 빌드한 역할 이미지(daos-images !2). render-validate 와 CI 클러스터가 쓴다.
   # 20261006: libfabric 을 DAOS 저장소 1.22.0 으로 고정(daos-images !3, 설계 13절 #24).
-  DAOS_IMAGE_TAG: 2.8.0-20261110-gc1645462
+  # 20261220: exastor/daos 포크 2.8.1 RPM 으로 빌드한 사내 이미지 묶음(daos-images !16, ADR-005 개정 2).
+  # 사내 CI 전용이고, 차트 기본값(GHCR)은 상류 2.8.0 이미지를 그대로 가리킨다.
+  DAOS_IMAGE_TAG: 2.8.1-exastor-20261220-gecfc7d15
 
 syntax:
   stage: check

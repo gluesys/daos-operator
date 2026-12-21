@@ -21,8 +21,9 @@ import (
 // interception webhook never sees); interceptionCase sets it.
 var ilNS string
 
-// ilClientImage has the /opt/daos-il bundle (daos-images !11); the profiles' client image predates it.
-var ilClientImage = envOr("E2E_IL_CLIENT_IMAGE", "registry.gitlab.gluesys.com/exastor/daos-images/daos-client:2.8.0-20261119-g995d6836")
+// ilClientImage has the /opt/daos-il bundle (daos-images !11). It is the profiles' client image;
+// E2E_IL_CLIENT_IMAGE tries another build without editing the profiles.
+var ilClientImage = envOr("E2E_IL_CLIENT_IMAGE", "registry.gitlab.gluesys.com/exastor/daos-images/daos-client:2.8.1-exastor-20261220-gecfc7d15")
 
 func applyIn(namespace, manifest string) {
 	cmd := exec.Command("kubectl", "-n", namespace, "apply", "-f", "-")
@@ -303,8 +304,9 @@ spec:
 	hostSSSDCase(runPod, func() { setMap(nil) }, pinned)
 }
 
-// sssAgentImage has the sssd NSS module (daos-images !15); the profiles' agent image predates it.
-var sssAgentImage = envOr("E2E_SSS_AGENT_IMAGE", "registry.gitlab.gluesys.com/exastor/daos-images/daos-agent:2.8.0-20261218-gc2017a05")
+// sssAgentImage has the sssd NSS module (daos-images !15). It is the profiles' agent image;
+// E2E_SSS_AGENT_IMAGE tries another build without editing the profiles.
+var sssAgentImage = envOr("E2E_SSS_AGENT_IMAGE", "registry.gitlab.gluesys.com/exastor/daos-images/daos-agent:2.8.1-exastor-20261220-gecfc7d15")
 
 // Part of case 15 (spec.clientAgent.hostSSSD). The accounts of a site live in
 // a directory the node reaches through sssd, not in the agent's /etc/passwd.
