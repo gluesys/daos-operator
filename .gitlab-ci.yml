@@ -29,8 +29,9 @@ variables:
   # daos-images 의 CI 가 한 태그로 빌드한 역할 이미지(daos-images !2). render-validate 와 CI 클러스터가 쓴다.
   # 20261006: libfabric 을 DAOS 저장소 1.22.0 으로 고정(daos-images !3, 설계 13절 #24).
   # 20261220: exastor/daos 포크 2.8.1 RPM 으로 빌드한 사내 이미지 묶음(daos-images !16, ADR-005 개정 2).
+  # 20261222: 포크 stable 2.8.2(p220)로 올리고 같은 빌드에서 versitygw-daos 도 만든다(daos-images !17).
   # 사내 CI 전용이고, 차트 기본값(GHCR)은 상류 2.8.0 이미지를 그대로 가리킨다.
-  DAOS_IMAGE_TAG: 2.8.1-exastor-20261220-gecfc7d15
+  DAOS_IMAGE_TAG: 2.8.2-exastor-20261222-g536e2ea4
 
 syntax:
   stage: check
@@ -294,7 +295,7 @@ e2e-tier1:
   needs: [e2e-build, image-operator, image-hostprep]
   timeout: 75m
   script:
-    - cd test/e2e && E2E_RESET=1 KUBECTL_DAOS=$CI_PROJECT_DIR/dist/kubectl-daos ../../dist/e2e.test -test.timeout 70m -ginkgo.v -ginkgo.label-filter='!upgrade && !regression && !tier2' -ginkgo.junit-report=$CI_PROJECT_DIR/dist/e2e-junit.xml
+    - cd test/e2e && E2E_RESET=1 KUBECTL_DAOS=$CI_PROJECT_DIR/dist/kubectl-daos ../../dist/e2e.test -test.timeout 70m -ginkgo.timeout 70m -ginkgo.v -ginkgo.label-filter='!upgrade && !regression && !tier2' -ginkgo.junit-report=$CI_PROJECT_DIR/dist/e2e-junit.xml
   artifacts:
     when: always
     reports:
@@ -323,7 +324,7 @@ e2e-upgrade:
     E2E_UPGRADE_FROM: v0.1.0-rc.4
   script:
     - git fetch -q --depth 1 origin tag "$E2E_UPGRADE_FROM"
-    - cd test/e2e && E2E_RESET=1 E2E_PROFILE=kdev-1rank ../../dist/e2e.test -test.timeout 70m -ginkgo.v -ginkgo.label-filter=upgrade -ginkgo.junit-report=$CI_PROJECT_DIR/dist/e2e-upgrade-junit.xml
+    - cd test/e2e && E2E_RESET=1 E2E_PROFILE=kdev-1rank ../../dist/e2e.test -test.timeout 70m -ginkgo.timeout 70m -ginkgo.v -ginkgo.label-filter=upgrade -ginkgo.junit-report=$CI_PROJECT_DIR/dist/e2e-upgrade-junit.xml
   artifacts:
     when: always
     reports:
@@ -346,7 +347,7 @@ e2e-regression:
   needs: [e2e-build, image-operator, image-hostprep]
   timeout: 130m  # four resets, each pulling every image again (~14 min) before its case starts
   script:
-    - cd test/e2e && E2E_NO_INSTALL=1 E2E_PROFILE=kdev-1rank ../../dist/e2e.test -test.timeout 125m -ginkgo.v -ginkgo.label-filter=regression -ginkgo.junit-report=$CI_PROJECT_DIR/dist/e2e-regression-junit.xml
+    - cd test/e2e && E2E_NO_INSTALL=1 E2E_PROFILE=kdev-1rank ../../dist/e2e.test -test.timeout 125m -ginkgo.timeout 125m -ginkgo.v -ginkgo.label-filter=regression -ginkgo.junit-report=$CI_PROJECT_DIR/dist/e2e-regression-junit.xml
   artifacts:
     when: always
     reports:
@@ -382,8 +383,8 @@ e2e-tier2-kdev:
   <<: *e2e-tier2
   script:
     - cd test/e2e
-    - E2E_RESET=1 E2E_PROFILE=kdev-3rank E2E_RANKS=3 KUBECTL_DAOS=$CI_PROJECT_DIR/dist/kubectl-daos ../../dist/e2e.test -test.timeout 80m -ginkgo.v -ginkgo.focus='case [1237]\)' -ginkgo.label-filter='!upgrade && !regression && !tier2' -ginkgo.junit-report=$CI_PROJECT_DIR/dist/e2e-tier2-kdev-t1.xml
-    - E2E_RESET=1 E2E_PROFILE=kdev-3rank E2E_RANKS=3 E2E_TIMINGS=$CI_PROJECT_DIR/dist/tier2-kdev.csv KUBECTL_DAOS=$CI_PROJECT_DIR/dist/kubectl-daos ../../dist/e2e.test -test.timeout 150m -ginkgo.v -ginkgo.label-filter='tier2 && resilience' -ginkgo.junit-report=$CI_PROJECT_DIR/dist/e2e-tier2-kdev-res.xml
+    - E2E_RESET=1 E2E_PROFILE=kdev-3rank E2E_RANKS=3 KUBECTL_DAOS=$CI_PROJECT_DIR/dist/kubectl-daos ../../dist/e2e.test -test.timeout 80m -ginkgo.timeout 80m -ginkgo.v -ginkgo.focus='case [1237]\)' -ginkgo.label-filter='!upgrade && !regression && !tier2' -ginkgo.junit-report=$CI_PROJECT_DIR/dist/e2e-tier2-kdev-t1.xml
+    - E2E_RESET=1 E2E_PROFILE=kdev-3rank E2E_RANKS=3 E2E_TIMINGS=$CI_PROJECT_DIR/dist/tier2-kdev.csv KUBECTL_DAOS=$CI_PROJECT_DIR/dist/kubectl-daos ../../dist/e2e.test -test.timeout 150m -ginkgo.timeout 150m -ginkgo.v -ginkgo.label-filter='tier2 && resilience' -ginkgo.junit-report=$CI_PROJECT_DIR/dist/e2e-tier2-kdev-res.xml
 
 # Off: mixed-2engine (an SPDK nvme engine and a kdev engine on one node) is outside what upstream
 # DAOS supports -- the 2.8 support matrix asks for identical NVMe configurations across engines
@@ -396,14 +397,14 @@ e2e-tier2-mixed:
     - when: never
   script:
     - cd test/e2e
-    - E2E_RESET=1 E2E_PROFILE=mixed-2engine E2E_RANKS=6 KUBECTL_DAOS=$CI_PROJECT_DIR/dist/kubectl-daos ../../dist/e2e.test -test.timeout 80m -ginkgo.v -ginkgo.focus='case [1237]\)' -ginkgo.label-filter='!upgrade && !regression && !tier2' -ginkgo.junit-report=$CI_PROJECT_DIR/dist/e2e-tier2-mixed-t1.xml
-    - E2E_RESET=1 E2E_PROFILE=mixed-2engine E2E_RANKS=6 ../../dist/e2e.test -test.timeout 40m -ginkgo.v -ginkgo.label-filter='tier2 && mixed' -ginkgo.junit-report=$CI_PROJECT_DIR/dist/e2e-tier2-mixed-xfail.xml
+    - E2E_RESET=1 E2E_PROFILE=mixed-2engine E2E_RANKS=6 KUBECTL_DAOS=$CI_PROJECT_DIR/dist/kubectl-daos ../../dist/e2e.test -test.timeout 80m -ginkgo.timeout 80m -ginkgo.v -ginkgo.focus='case [1237]\)' -ginkgo.label-filter='!upgrade && !regression && !tier2' -ginkgo.junit-report=$CI_PROJECT_DIR/dist/e2e-tier2-mixed-t1.xml
+    - E2E_RESET=1 E2E_PROFILE=mixed-2engine E2E_RANKS=6 ../../dist/e2e.test -test.timeout 40m -ginkgo.timeout 40m -ginkgo.v -ginkgo.label-filter='tier2 && mixed' -ginkgo.junit-report=$CI_PROJECT_DIR/dist/e2e-tier2-mixed-xfail.xml
 
 e2e-tier2-tiers:
   <<: *e2e-tier2
   script:
     - cd test/e2e
-    - E2E_RESET=1 E2E_PROFILE=tiers E2E_RANKS=3 KUBECTL_DAOS=$CI_PROJECT_DIR/dist/kubectl-daos ../../dist/e2e.test -test.timeout 80m -ginkgo.v -ginkgo.focus='case [1237]\)' -ginkgo.label-filter='!upgrade && !regression && !tier2' -ginkgo.junit-report=$CI_PROJECT_DIR/dist/e2e-tier2-tiers-t1.xml
+    - E2E_RESET=1 E2E_PROFILE=tiers E2E_RANKS=3 KUBECTL_DAOS=$CI_PROJECT_DIR/dist/kubectl-daos ../../dist/e2e.test -test.timeout 80m -ginkgo.timeout 80m -ginkgo.v -ginkgo.focus='case [1237]\)' -ginkgo.label-filter='!upgrade && !regression && !tier2' -ginkgo.junit-report=$CI_PROJECT_DIR/dist/e2e-tier2-tiers-t1.xml
 
 env-reset:
   <<: *daos-k8s
