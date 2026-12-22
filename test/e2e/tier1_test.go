@@ -167,8 +167,9 @@ spec: {systemRef: daos, size: ` + poolSize() + `, redundancyFactor: 0}`)
 		// The gateway must carry the workaround for #28, an object write pattern that SIGSEGVs the
 		// DAOS 2.8 engine in vos_fetch_begin. The plain 2.8.0-20260923 image reproduced that crash here
 		// twice (2026-10-03) and must not be used; -fix28 and every build of the fork's
-		// feature/daos-backend since have the workaround, and this case catches a regression of it.
-		image := envOr("E2E_S3_IMAGE", "registry.gitlab.gluesys.com/exastor/daos-images/versitygw-daos:2.8.0-20261128-vgw30603899")
+		// DAOS backend since (feature/daos-backend, then its 1.12 port) have the workaround, and this
+		// case catches a regression of it.
+		image := envOr("E2E_S3_IMAGE", "registry.gitlab.gluesys.com/exastor/daos-images/versitygw-daos:2.8.2-exastor-20261222-g536e2ea4-vgw2f226aa1")
 		apply(fmt.Sprintf(`apiVersion: daos.gluesys.com/v1alpha1
 kind: S3Service
 metadata: {name: e2es3}
@@ -351,7 +352,7 @@ spec: {poolRef: e2ekd, type: POSIX, fileOclass: SX, dirOclass: S1, redundancyFac
 kind: DaosSystem
 metadata: {name: daos2}
 spec:
-  version: "2.8.1"
+  version: "2.8.2"
   namespace: daos2-system
   images: {server: %q, agent: %q, admin: %q, client: %q}
   nodeSelector: {kubernetes.io/hostname: %s}
