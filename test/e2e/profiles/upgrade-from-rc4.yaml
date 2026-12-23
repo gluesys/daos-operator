@@ -16,10 +16,10 @@ system:
     version: "2.8.2"
     namespace: daos-system
     images:
-      server: registry.gitlab.gluesys.com/exastor/daos-images/daos-server:2.8.2-exastor-20261222-g536e2ea4
-      agent:  registry.gitlab.gluesys.com/exastor/daos-images/daos-agent:2.8.2-exastor-20261222-g536e2ea4
-      admin:  registry.gitlab.gluesys.com/exastor/daos-images/daos-admin:2.8.2-exastor-20261222-g536e2ea4
-      client: registry.gitlab.gluesys.com/exastor/daos-images/daos-client:2.8.2-exastor-20261222-g536e2ea4
+      server: registry.gitlab.gluesys.com/exastor/daos-images/daos-server:2.8.2-exastor-20261223-g536e2ea4
+      agent:  registry.gitlab.gluesys.com/exastor/daos-images/daos-agent:2.8.2-exastor-20261223-g536e2ea4
+      admin:  registry.gitlab.gluesys.com/exastor/daos-images/daos-admin:2.8.2-exastor-20261223-g536e2ea4
+      client: registry.gitlab.gluesys.com/exastor/daos-images/daos-client:2.8.2-exastor-20261223-g536e2ea4
     placement: dedicated
     nodeSelector:
       kubernetes.io/hostname: exaci5-3a
