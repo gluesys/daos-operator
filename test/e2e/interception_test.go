@@ -23,7 +23,7 @@ var ilNS string
 
 // ilClientImage has the /opt/daos-il bundle (daos-images !11). It is the profiles' client image;
 // E2E_IL_CLIENT_IMAGE tries another build without editing the profiles.
-var ilClientImage = envOr("E2E_IL_CLIENT_IMAGE", "registry.gitlab.gluesys.com/exastor/daos-images/daos-client:2.8.2-exastor-20261222-g536e2ea4")
+var ilClientImage = envOr("E2E_IL_CLIENT_IMAGE", "registry.gitlab.gluesys.com/exastor/daos-images/daos-client:2.8.2-exastor-20261223-g536e2ea4")
 
 func applyIn(namespace, manifest string) {
 	cmd := exec.Command("kubectl", "-n", namespace, "apply", "-f", "-")
@@ -306,7 +306,7 @@ spec:
 
 // sssAgentImage has the sssd NSS module (daos-images !15). It is the profiles' agent image;
 // E2E_SSS_AGENT_IMAGE tries another build without editing the profiles.
-var sssAgentImage = envOr("E2E_SSS_AGENT_IMAGE", "registry.gitlab.gluesys.com/exastor/daos-images/daos-agent:2.8.2-exastor-20261222-g536e2ea4")
+var sssAgentImage = envOr("E2E_SSS_AGENT_IMAGE", "registry.gitlab.gluesys.com/exastor/daos-images/daos-agent:2.8.2-exastor-20261223-g536e2ea4")
 
 // Part of case 15 (spec.clientAgent.hostSSSD). The accounts of a site live in
 // a directory the node reaches through sssd, not in the agent's /etc/passwd.

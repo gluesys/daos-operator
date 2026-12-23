@@ -169,7 +169,7 @@ spec: {systemRef: daos, size: ` + poolSize() + `, redundancyFactor: 0}`)
 		// twice (2026-10-03) and must not be used; -fix28 and every build of the fork's
 		// DAOS backend since (feature/daos-backend, then its 1.12 port) have the workaround, and this
 		// case catches a regression of it.
-		image := envOr("E2E_S3_IMAGE", "registry.gitlab.gluesys.com/exastor/daos-images/versitygw-daos:2.8.2-exastor-20261222-g536e2ea4-vgw2f226aa1")
+		image := envOr("E2E_S3_IMAGE", "registry.gitlab.gluesys.com/exastor/daos-images/versitygw-daos:2.8.2-exastor-20261223-g536e2ea4-vgw2f226aa1")
 		apply(fmt.Sprintf(`apiVersion: daos.gluesys.com/v1alpha1
 kind: S3Service
 metadata: {name: e2es3}
