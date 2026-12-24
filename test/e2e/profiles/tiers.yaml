@@ -51,7 +51,7 @@ csi:
   enabled: true
   image:
     repository: registry.gitlab.gluesys.com/exastor/daos-csi/daos-csi
-    tag: 96c28a0b  # main with snapshotEpoch (csi!2) and EXPAND_VOLUME (csi!3)
+    tag: 3f98ab51  # main with the agent socket volume (csi!21)
   expansion: {enabled: true}
   snapshots: {enabled: true}  # VolumeSnapshot: the suite installs the CRDs and snapshot-controller
   storageClasses:
