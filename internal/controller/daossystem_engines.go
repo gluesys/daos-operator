@@ -91,8 +91,8 @@ func setEnginesCondition(sys *daosv1alpha1.DaosSystem, status *daosv1alpha1.Daos
 	for _, r := range status.Ranks {
 		switch {
 		case served[r.Node]:
-		case r.State == memberAdminExcluded && leftover[r.Node] != "":
-			unfinished = append(unfinished, fmt.Sprintf("rank %d at %s (StatefulSet %s)", r.Rank, r.Node, leftover[r.Node]))
+		case r.State == memberAdminExcluded && leftoverOf(leftover, r.Node) != "":
+			unfinished = append(unfinished, fmt.Sprintf("rank %d at %s (StatefulSet %s)", r.Rank, r.Node, leftoverOf(leftover, r.Node)))
 		case r.State == memberAdminExcluded:
 			retired = append(retired, fmt.Sprintf("rank %d at %s", r.Rank, r.Node))
 		default:
@@ -175,7 +175,20 @@ func servedNodes(status *daosv1alpha1.DaosSystemStatus) map[string]bool {
 // rankRetired is the rule setEnginesCondition names a rank "retired" by: excluded by an
 // administrator, on a node with no server workload of this system, rendered or left over.
 func rankRetired(served map[string]bool, leftover map[string]string, node, state string) bool {
-	return state == memberAdminExcluded && !served[node] && leftover[node] == ""
+	return state == memberAdminExcluded && !served[node] && leftoverOf(leftover, node) == ""
+}
+
+// leftoverUnresolved keys, in leftoverServers' map, a left-over server workload whose Node
+// object is gone: no rank can be matched to it any more (no Node name is empty).
+const leftoverUnresolved = ""
+
+// leftoverOf is the left-over server workload a rank at node may belong to: the one on
+// that node, else one whose node cannot be resolved, which may be any rank's.
+func leftoverOf(leftover map[string]string, node string) string {
+	if sts := leftover[node]; sts != "" {
+		return sts
+	}
+	return leftover[leftoverUnresolved]
 }
 
 // leftoverServers lists the server workloads of this system on nodes it no longer
@@ -207,6 +220,9 @@ func (r *DaosSystemReconciler) leftoverServers(ctx context.Context, sys *daosv1a
 		n := &corev1.Node{}
 		if err := r.Get(ctx, types.NamespacedName{Name: node}, n); err != nil {
 			if apierrors.IsNotFound(err) {
+				// the Node went first: its address, which is all a rank there is known by,
+				// is gone with it, so no excluded rank can be told apart from this workload's
+				out[leftoverUnresolved] = sts.Name
 				continue
 			}
 			return nil, err

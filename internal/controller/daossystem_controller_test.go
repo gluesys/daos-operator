@@ -381,6 +381,19 @@ var _ = Describe("DaosSystem Controller", func() {
 		Expect(c.Message).To(HavePrefix("rank 1 at 10.0.0.2 (StatefulSet t1-server-n2)"))
 		Expect(cond(sys, daosv1alpha1.ConditionReady).Status).To(Equal(metav1.ConditionFalse))
 
+		By("the Node object goes first: its address goes with it, and the rank is still not retired")
+		// the rank is known by its address only; with the Node gone nothing ties the
+		// address to the workload, so no excluded rank may count as retired while it is there
+		Expect(k8sClient.Delete(ctx, n2)).To(Succeed())
+		reconcileWith(f)
+		sys = getSys()
+		c = cond(sys, daosv1alpha1.ConditionEnginesReady)
+		Expect(c.Reason).To(Equal("ExcludedServerRemains"))
+		Expect(c.Message).To(HavePrefix("rank 1 at 10.0.0.2 (StatefulSet t1-server-n2)"))
+		Expect(cond(sys, daosv1alpha1.ConditionReady).Status).To(Equal(metav1.ConditionFalse))
+		Expect(rankRetired(map[string]bool{}, map[string]string{leftoverUnresolved: "t1-server-n2"}, "10.0.0.2", memberAdminExcluded)).
+			To(BeFalse(), "the upgrade's Verifying uses the same rule")
+
 		By("with the workload deleted the rank is retired and the rest decides")
 		Expect(k8sClient.Delete(ctx, &appsv1.StatefulSet{ObjectMeta: metav1.ObjectMeta{Namespace: "daos-test", Name: "t1-server-n2"}})).To(Succeed())
 		reconcileWith(f)
