@@ -144,6 +144,32 @@ print("ok" if ok else "bad: " + args)' 2>&1)
         args="${case%%|*}"; want="${case#*|}"; got=$(agentdir $args)
         if [ "$got" = "$want" ]; then echo "ok    csi mount agent dir ${args:-own system}"; else echo "FAIL  csi mount agent dir ${args:-own system}: $got, want $want"; fail=1; fi
     done
+    # agent socket volumes: the node agent's host dir at a path of the plugin's own (the host path
+    # may be /var/run/daos_agent, the process mode sidecar's mountPath), and the class by default
+    # even when the release's values predate csi.agentSocketVolume.storageClass (--reuse-values)
+    asv=$(helm template daos-operator "$chart" -n daos-system -f "$chart/ci/csi-values.yaml" --set csi.image.tag=x \
+        --set system.spec.clientAgent.enabled=true --set system.spec.clientAgent.hostSocketDir=/var/run/daos_agent \
+        --set csi.agentSocketVolume.enabled=true --set csi.agentSocketVolume.storageClass=null --show-only templates/csi.yaml 2>&1 | python3 -c '
+import sys, yaml
+docs = [d for d in yaml.safe_load_all(sys.stdin) if d]
+ds = [d for d in docs if d["kind"] == "DaemonSet"][0]["spec"]["template"]["spec"]
+c = [c for c in ds["containers"] if c["name"] == "daos-csi"][0]
+paths = [m["mountPath"] for m in c["volumeMounts"]]
+na = [m for m in c["volumeMounts"] if m["name"] == "nodeagent"][0]
+host = [v for v in ds["volumes"] if v["name"] == "nodeagent"][0]["hostPath"]["path"]
+sc = [d for d in docs if d["kind"] == "StorageClass" and d["parameters"].get("type") == "agent-socket"]
+ok = (len(paths) == len(set(paths)) and "/var/run/daos_agent" in paths and host == "/var/run/daos_agent"
+      and na["readOnly"] and "--agent-socket-dir=" + na["mountPath"] in c["args"]
+      and len(sc) == 1 and sc[0]["metadata"]["name"] == "daos-agent")
+print("ok" if ok else "bad: %s %s %s" % (paths, c["args"], [x["metadata"]["name"] for x in sc]))' 2>&1)
+    if [ "$asv" = ok ]; then echo "ok    csi agentSocketVolume renders its own mount path and the class"; else echo "FAIL  csi agentSocketVolume: $asv"; fail=1; fi
+    if helm template daos-operator "$chart" -n daos-system -f "$chart/ci/csi-values.yaml" --set csi.image.tag=x \
+        --set system.spec.clientAgent.enabled=true --set csi.agentSocketVolume.enabled=true \
+        --set csi.agentSocketVolume.storageClass.create=false --show-only templates/csi.yaml 2>&1 | grep -q 'type: agent-socket'; then
+        echo "FAIL  csi agentSocketVolume storageClass.create=false still renders the class"; fail=1
+    else
+        echo "ok    csi agentSocketVolume storageClass.create=false renders no class"
+    fi
     for case in "csi.mountMode=pod --set system.spec.clientAgent.enabled=false --set csi.image.tag=x|enable system.spec.clientAgent" "csi.mountMode=Pod|must be process or pod"; do
         set_="${case%%|*}"; want="${case#*|}"
         refusal=$(helm template daos-operator "$chart" -n daos-system -f "$chart/ci/csi-values.yaml" --set $set_ 2>&1 || true)
