@@ -244,6 +244,21 @@ csi:
   # is per pool). Needs a daos-csi with EXPAND_VOLUME.
   expansion:
     enabled: false
+  # Agent socket volumes (daos-csi StorageClass type agent-socket): a PVC that is the node agent's
+  # socket directory, bound read-only, for applications that link libdaos/libdfs themselves
+  # (lmcache-daos) on platforms that allow PVCs but not hostPath (Run:ai data sources, Pod Security
+  # baseline). Mount it at /var/run/daos_agent or set DAOS_AGENT_DRPC_DIR to its path. It gives the
+  # socket only: the pod still needs the agent's network (spec.clientAgent.hostNetwork, default the
+  # host's) and, on an RDMA provider, an RDMA device, and must run where the agent runs. A PVC is not
+  # checked by Pod Security: limit the namespaces that may use the class (ResourceQuota
+  # <class>.storageclass.storage.k8s.io/persistentvolumeclaims: 0 elsewhere). The node plugin mounts
+  # the agent's socket dir (as for csi.mountPod.agentSocketHostPath). Needs the node agent
+  # (system.spec.clientAgent) and a daos-csi image after v0.3.8.
+  agentSocketVolume:
+    enabled: false
+    storageClass:
+      create: true
+      name: daos-agent
   # StorageClasses to create, one per DaosPool
   storageClasses: []
   #  - name: daos-kv

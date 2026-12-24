@@ -42,6 +42,13 @@ Every item comes from a failure that was measured. The **Why** column says what 
 | 5 | An image with lmcache-daos and a DAOS **2.8** client (libdaos, libdfs, libfabric **1.22** from the DAOS repository — not the distribution's 2.x) | The client must match the servers; libfabric 2.2–2.5 crashes in `ibv_get_async_event` (ofiwg/libfabric#12181) |
 | 6 | One serving port per node (hostNetwork) — and in MP mode one MP server port per node | Ports are the node's |
 
+A pod that may not use a hostPath volume (Run:ai data sources, Pod Security baseline) can take
+item 1 from a PVC instead: with `csi.agentSocketVolume.enabled` the chart creates StorageClass
+`daos-agent` (daos-csi `type: agent-socket`), and a claim of it is the node agent's socket
+directory, bound read-only. Mount it at `/var/run/daos_agent`. It replaces item 1 only: items 2
+and 3 still apply, and the pod must run where the agent runs. A PVC is not checked by Pod Security,
+so limit the namespaces that may use the class (Tier 1 case 18).
+
 A pod that cannot use hostNetwork (some serving charts cannot ask for it) can use
 `spec.clientAgent.hostNetwork: false`. That puts the agent on the pod network, and
 `spec.client.includeFabricIfaces` must list the pod interface (e.g. `[<fabric iface>, eth0]`).
