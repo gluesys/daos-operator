@@ -221,15 +221,19 @@ func (r *DaosSystemReconciler) leftoverServers(ctx context.Context, sys *daosv1a
 			continue
 		}
 		out[node] = sts.Name
+		// every address the workload recorded while it was served still ties its ranks
+		// to it: the engine may be registered under an older one than the Node has now,
+		// and the Node may be gone.
+		recorded := recordedAddrs(sts.Annotations)
+		for _, addr := range recorded {
+			out[addr] = sts.Name
+		}
 		n := &corev1.Node{}
 		if err := r.Get(ctx, types.NamespacedName{Name: node}, n); err != nil {
 			if apierrors.IsNotFound(err) {
-				// the Node went first: the address the workload recorded while it was
-				// served still ties its ranks to it. One made before that record has
-				// none, and then no excluded rank can be told apart from its own.
-				if addr := sts.Annotations[annServerControlAddr]; addr != "" {
-					out[addr] = sts.Name
-				} else {
+				// one made before that record has none, and then no excluded rank can
+				// be told apart from its own.
+				if len(recorded) == 0 {
 					out[leftoverUnresolved] = sts.Name
 				}
 				continue

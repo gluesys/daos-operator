@@ -368,8 +368,21 @@ var _ = Describe("DaosSystem Controller", func() {
 		Expect(cond(sys, daosv1alpha1.ConditionEnginesReady).Reason).To(Equal("EnginesDown"))
 		Expect(cond(sys, daosv1alpha1.ConditionReady).Status).To(Equal(metav1.ConditionFalse))
 
-		By("the node leaves the selector but its server workload is still there: the removal is not finished")
+		By("the node's address changes while it is served: the workload keeps the old one too")
+		// the StatefulSet updates OnDelete, so the engine is still registered as 10.0.0.2
 		n2 := &corev1.Node{}
+		Expect(k8sClient.Get(ctx, types.NamespacedName{Name: "n2"}, n2)).To(Succeed())
+		if n2.Annotations == nil {
+			n2.Annotations = map[string]string{}
+		}
+		n2.Annotations[daosv1alpha1.AnnotationControlAddr] = "10.0.0.22"
+		Expect(k8sClient.Update(ctx, n2)).To(Succeed())
+		reconcileWith(f)
+		sts := &appsv1.StatefulSet{}
+		Expect(k8sClient.Get(ctx, types.NamespacedName{Namespace: "daos-test", Name: "t1-server-n2"}, sts)).To(Succeed())
+		Expect(sts.Annotations).To(HaveKeyWithValue(annServerControlAddr, "10.0.0.2,10.0.0.22"))
+
+		By("the node leaves the selector but its server workload is still there: the removal is not finished")
 		Expect(k8sClient.Get(ctx, types.NamespacedName{Name: "n2"}, n2)).To(Succeed())
 		delete(n2.Labels, daosv1alpha1.LabelRole)
 		Expect(k8sClient.Update(ctx, n2)).To(Succeed())
@@ -387,9 +400,8 @@ var _ = Describe("DaosSystem Controller", func() {
 		  {"addr": "10.0.0.1:10001", "state": "joined", "rank": 0, "uuid": "u0", "fault_domain": "/n1"},
 		  {"addr": "10.0.0.2:10001", "state": "adminexcluded", "rank": 1, "uuid": "u1", "fault_domain": "/n2"},
 		  {"addr": "10.0.0.9:10001", "state": "adminexcluded", "rank": 2, "uuid": "u2", "fault_domain": "/gone"}]}, "error": null, "status": 0}`})
-		sts := &appsv1.StatefulSet{}
 		Expect(k8sClient.Get(ctx, types.NamespacedName{Namespace: "daos-test", Name: "t1-server-n2"}, sts)).To(Succeed())
-		Expect(sts.Annotations).To(HaveKeyWithValue(annServerControlAddr, "10.0.0.2"))
+		Expect(sts.Annotations).To(HaveKeyWithValue(annServerControlAddr, "10.0.0.2,10.0.0.22"))
 		Expect(k8sClient.Delete(ctx, n2)).To(Succeed())
 		reconcileWith(f)
 		sys = getSys()
@@ -410,6 +422,9 @@ var _ = Describe("DaosSystem Controller", func() {
 			To(BeFalse(), "the upgrade's Verifying uses the same rule")
 		Expect(rankRetired(map[string]bool{}, map[string]string{"10.0.0.2": "t1-server-n2"}, "10.0.0.9", memberAdminExcluded)).
 			To(BeTrue(), "a workload whose address is known holds back its own ranks only")
+		Expect(recordAddr(map[string]string{annServerControlAddr: "10.0.0.2"}, "10.0.0.2")).To(Equal("10.0.0.2"))
+		long := map[string]string{annServerControlAddr: "a1,a2,a3,a4,a5,a6,a7,a8"}
+		Expect(recordAddr(long, "a9")).To(Equal("a2,a3,a4,a5,a6,a7,a8,a9"), "the oldest address drops off")
 
 		By("with the workload deleted the rank is retired and the rest decides")
 		Expect(k8sClient.Delete(ctx, &appsv1.StatefulSet{ObjectMeta: metav1.ObjectMeta{Namespace: "daos-test", Name: "t1-server-n2"}})).To(Succeed())
