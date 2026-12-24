@@ -1518,6 +1518,19 @@ var _ = Describe("DaosSystem Controller", func() {
 		  {"addr": "10.0.0.1:10001", "state": "joined", "rank": 0, "uuid": "u0", "fault_domain": "/n1"},
 		  {"addr": "10.0.0.2:10001", "state": "adminexcluded", "rank": 1, "uuid": "u1", "fault_domain": "/n2"},
 		  {"addr": "10.0.0.9:10001", "state": "adminexcluded", "rank": 2, "uuid": "u2", "fault_domain": "/gone"}]}, "error": null, "status": 0}`})
+		// while that workload records the rank's address the rank may be its own: the upgrade
+		// waits and names the workload, whose removal is the way out
+		leftSts := &appsv1.StatefulSet{}
+		Expect(k8sClient.Get(ctx, types.NamespacedName{Namespace: "daos-test", Name: "t1-server-n3"}, leftSts)).To(Succeed())
+		leftSts.Annotations = map[string]string{annServerControlAddr: "10.0.0.9,10.0.0.33"}
+		Expect(k8sClient.Update(ctx, leftSts)).To(Succeed())
+		reconcileWith(f)
+		sys = getSys()
+		Expect(sys.Status.Upgrade.Phase).To(Equal(upgradeVerifying))
+		Expect(sys.Status.Upgrade.Message).To(Equal("1/3 ranks joined; rank 1 adminexcluded, " +
+			"rank 2 adminexcluded at 10.0.0.9 (StatefulSet t1-server-n3 is left on a node at that address; delete it if its node is out for good)"))
+		leftSts.Annotations = nil
+		Expect(k8sClient.Update(ctx, leftSts)).To(Succeed())
 		reconcileWith(f)
 		sys = getSys()
 		Expect(sys.Status.Upgrade.Phase).To(Equal(upgradeVerifying))

@@ -342,6 +342,12 @@ func (r *DaosSystemReconciler) reconcileUpgrade(ctx context.Context, sys *daosv1
 					continue
 				}
 			}
+			// an address a left-over workload has had holds the rank back even if another
+			// node took it since: say which workload, so that removing it is the way out
+			if sts := leftoverOf(leftover, node); m.State == memberAdminExcluded && !served[node] && sts != "" {
+				notJoined = append(notJoined, fmt.Sprintf("rank %d %s at %s (StatefulSet %s is left on a node at that address; delete it if its node is out for good)", m.Rank, m.State, node, sts))
+				continue
+			}
 			notJoined = append(notJoined, fmt.Sprintf("rank %d %s", m.Rank, m.State))
 		}
 		wanted := len(members) - len(retired)

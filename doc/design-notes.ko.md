@@ -303,6 +303,8 @@ DAOS 2.x 서버는 롤링 업그레이드가 없다. operator 는 그 사실을 
 - 단계(`status.upgrade.phase`): `Stopping`(`dmg system stop`) → `Updating`(구 이미지 서버 파드 삭제; STS 가 새 이미지로 재생성) →
   `Starting`(렌더 노드 수만큼 새 이미지 파드 Ready 대기) → `StartingSystem`(`dmg system start`) → `Verifying`(`dmg system query -v` 전 rank joined.
   단, 서버 워크로드가 없는 노드에서 관리자가 제외한(AdminExcluded) rank 는 은퇴한 것으로 보고 기다리지 않는다.
+  셀렉터에서 빠졌는데 StatefulSet 이 남은 노드는, 그 노드가 가졌던 제어 주소(StatefulSet 어노테이션 `daos.gluesys.com/control-addr` 에 최근 8개)의 rank 를
+  계속 기다린다. rank 는 주소로만 알 수 있어, 그 주소를 다른 노드가 물려받았어도 기다리는 쪽을 택한다(잘못 완료하는 것보다 안전). 메시지에 그 StatefulSet 이 나오며, 지우면 풀린다.
   DAOS 2.8 은 멤버를 지우지 못해 목록에 영영 남으므로, 기다리면 업그레이드가 늘 타임아웃으로 끝난다. EnginesReady 와 같은 규칙)
   → `Completed`. 진행 중엔 `Ready=False (Upgrading)` 이고 format/멤버십 프로브는 쉰다.
 - 어느 단계든 dmg 오류나 타임아웃(`spec.upgrade.timeoutMinutes`, 기본 30)이면 `Failed` + Event `UpgradeFailed`, 승인은 false 로 되돌린다.
