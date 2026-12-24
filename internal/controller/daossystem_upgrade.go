@@ -311,24 +311,56 @@ func (r *DaosSystemReconciler) reconcileUpgrade(ctx context.Context, sys *daosv1
 		if err != nil {
 			return fail(err.Error())
 		}
-		var notJoined []string
-		for _, m := range members {
-			if m.State != memberJoined {
-				notJoined = append(notJoined, fmt.Sprintf("rank %d %s", m.Rank, m.State))
+		// A retired rank (excluded by an administrator on a node that no longer runs a
+		// server of this system, setEnginesCondition) stays in the member list for good
+		// and never joins: waiting for it ran every such upgrade into its timeout.
+		served := servedNodes(status)
+		nodeByAddr := map[string]string{}
+		for _, nc := range status.NodeConfigs {
+			if nc.ControlAddr != "" {
+				nodeByAddr[nc.ControlAddr] = nc.Node
 			}
 		}
-		if len(members) == 0 || len(notJoined) > 0 {
-			up.Message = fmt.Sprintf("%d/%d ranks joined; %s", len(members)-len(notJoined), len(members), strings.Join(notJoined, ", "))
+		var leftover map[string]string
+		var notJoined, retired []string
+		for _, m := range members {
+			if m.State == memberJoined {
+				continue
+			}
+			node := nodeByAddr[dmg.Host(m.Addr)]
+			if node == "" {
+				node = dmg.Host(m.Addr)
+			}
+			if m.State == memberAdminExcluded && !served[node] {
+				if leftover == nil {
+					if leftover, err = r.leftoverServers(ctx, sys, ns, status); err != nil {
+						return true, 0, err
+					}
+				}
+				if rankRetired(served, leftover, node, m.State) {
+					retired = append(retired, fmt.Sprintf("rank %d at %s", m.Rank, node))
+					continue
+				}
+			}
+			notJoined = append(notJoined, fmt.Sprintf("rank %d %s", m.Rank, m.State))
+		}
+		wanted := len(members) - len(retired)
+		var notCounted string
+		if len(retired) > 0 {
+			notCounted = "; not counted, excluded by an administrator on a node without a server pod: " + strings.Join(retired, ", ")
+		}
+		if wanted == 0 || len(notJoined) > 0 {
+			up.Message = fmt.Sprintf("%d/%d ranks joined; %s%s", wanted-len(notJoined), wanted, strings.Join(notJoined, ", "), notCounted)
 			setCond(status, daosv1alpha1.ConditionUpgrading, metav1.ConditionTrue, up.Phase, up.Message)
 			return true, requeueUpgrade, nil
 		}
 		now := metav1.Now()
 		up.Phase, up.FinishedAt = upgradeCompleted, &now
 		if up.Trigger == triggerCerts {
-			up.Message = fmt.Sprintf("%d ranks joined with the new certificates; restart DAOS clients (CSI node DaemonSet, agent sidecars) to pick up the new CA", len(members))
+			up.Message = fmt.Sprintf("%d ranks joined with the new certificates; restart DAOS clients (CSI node DaemonSet, agent sidecars) to pick up the new CA%s", wanted, notCounted)
 			r.event(sys, corev1.EventTypeNormal, "CertificateRotationCompleted", up.Message)
 		} else {
-			up.Message = fmt.Sprintf("%d ranks joined on %s", len(members), want)
+			up.Message = fmt.Sprintf("%d ranks joined on %s%s", wanted, want, notCounted)
 			status.ObservedVersion = sys.Spec.Version
 			r.event(sys, corev1.EventTypeNormal, "UpgradeCompleted", up.Message)
 		}

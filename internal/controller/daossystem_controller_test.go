@@ -1454,9 +1454,28 @@ var _ = Describe("DaosSystem Controller", func() {
 		f.set("system start", &dmg.Result{Done: true, Output: dmgOK})
 		reconcileWith(f)
 		Expect(getSys().Status.Upgrade.Phase).To(Equal(upgradeVerifying))
+
+		By("verify waits for a rank excluded on a server node, but not for a retired one")
+		// rank 2 was excluded on a node taken out for good: DAOS 2.8 keeps it in the list
+		// and it never joins, so waiting for it ran the upgrade into its timeout
+		f.set("system query -v", &dmg.Result{Done: true, Output: `{"response": {"members": [
+		  {"addr": "10.0.0.1:10001", "state": "joined", "rank": 0, "uuid": "u0", "fault_domain": "/n1"},
+		  {"addr": "10.0.0.2:10001", "state": "adminexcluded", "rank": 1, "uuid": "u1", "fault_domain": "/n2"},
+		  {"addr": "10.0.0.9:10001", "state": "adminexcluded", "rank": 2, "uuid": "u2", "fault_domain": "/gone"}]}, "error": null, "status": 0}`})
+		reconcileWith(f)
+		sys = getSys()
+		Expect(sys.Status.Upgrade.Phase).To(Equal(upgradeVerifying))
+		Expect(sys.Status.Upgrade.Message).To(Equal("1/2 ranks joined; rank 1 adminexcluded; " +
+			"not counted, excluded by an administrator on a node without a server pod: rank 2 at 10.0.0.9"))
+		f.set("system query -v", &dmg.Result{Done: true, Output: `{"response": {"members": [
+		  {"addr": "10.0.0.1:10001", "state": "joined", "rank": 0, "uuid": "u0", "fault_domain": "/n1"},
+		  {"addr": "10.0.0.2:10001", "state": "joined", "rank": 1, "uuid": "u1", "fault_domain": "/n2"},
+		  {"addr": "10.0.0.9:10001", "state": "adminexcluded", "rank": 2, "uuid": "u2", "fault_domain": "/gone"}]}, "error": null, "status": 0}`})
 		reconcileWith(f)
 		sys = getSys()
 		Expect(sys.Status.Upgrade.Phase).To(Equal(upgradeCompleted))
+		Expect(sys.Status.Upgrade.Message).To(Equal("2 ranks joined on s2; " +
+			"not counted, excluded by an administrator on a node without a server pod: rank 2 at 10.0.0.9"))
 		Expect(sys.Status.Upgrade.FinishedAt).NotTo(BeNil())
 		Expect(sys.Status.ObservedVersion).To(Equal("2.8.1"))
 		Expect(sys.Spec.Upgrade.Approved).To(BeFalse(), "one-shot approval")

@@ -301,7 +301,9 @@ DAOS 2.x 서버는 롤링 업그레이드가 없다. operator 는 그 사실을 
   이 상태에서 `status.upgrade.phase=Pending`, `Upgrading=False (Pending)`. 시스템은 계속 동작한다.
 - `spec.upgrade.approved: true` 는 사람이 **클라이언트를 드레인했음을 보증**하는 것이다(operator 는 클라이언트 핸들을 볼 수 없다).
 - 단계(`status.upgrade.phase`): `Stopping`(`dmg system stop`) → `Updating`(구 이미지 서버 파드 삭제; STS 가 새 이미지로 재생성) →
-  `Starting`(렌더 노드 수만큼 새 이미지 파드 Ready 대기) → `StartingSystem`(`dmg system start`) → `Verifying`(`dmg system query -v` 전 rank joined)
+  `Starting`(렌더 노드 수만큼 새 이미지 파드 Ready 대기) → `StartingSystem`(`dmg system start`) → `Verifying`(`dmg system query -v` 전 rank joined.
+  단, 서버 워크로드가 없는 노드에서 관리자가 제외한(AdminExcluded) rank 는 은퇴한 것으로 보고 기다리지 않는다.
+  DAOS 2.8 은 멤버를 지우지 못해 목록에 영영 남으므로, 기다리면 업그레이드가 늘 타임아웃으로 끝난다. EnginesReady 와 같은 규칙)
   → `Completed`. 진행 중엔 `Ready=False (Upgrading)` 이고 format/멤버십 프로브는 쉰다.
 - 어느 단계든 dmg 오류나 타임아웃(`spec.upgrade.timeoutMinutes`, 기본 30)이면 `Failed` + Event `UpgradeFailed`, 승인은 false 로 되돌린다.
   다시 승인하면 `Stopping` 부터 다시 한다. `--force`, format, wipe 는 어디에도 없다.

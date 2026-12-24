@@ -151,19 +151,31 @@ func setEnginesCondition(sys *daosv1alpha1.DaosSystem, status *daosv1alpha1.Daos
 // retiredRanks counts the ranks setEnginesCondition leaves out: excluded by an
 // administrator, on a node where this DaosSystem has no server workload.
 func retiredRanks(status *daosv1alpha1.DaosSystemStatus, leftover map[string]string) int32 {
+	served := servedNodes(status)
+	var n int32
+	for _, r := range status.Ranks {
+		if rankRetired(served, leftover, r.Node, r.State) {
+			n++
+		}
+	}
+	return n
+}
+
+// servedNodes are the nodes where this DaosSystem renders a server workload.
+func servedNodes(status *daosv1alpha1.DaosSystemStatus) map[string]bool {
 	served := map[string]bool{}
 	for _, nc := range status.NodeConfigs {
 		if nc.Workload != "" {
 			served[nc.Node] = true
 		}
 	}
-	var n int32
-	for _, r := range status.Ranks {
-		if !served[r.Node] && r.State == memberAdminExcluded && leftover[r.Node] == "" {
-			n++
-		}
-	}
-	return n
+	return served
+}
+
+// rankRetired is the rule setEnginesCondition names a rank "retired" by: excluded by an
+// administrator, on a node with no server workload of this system, rendered or left over.
+func rankRetired(served map[string]bool, leftover map[string]string, node, state string) bool {
+	return state == memberAdminExcluded && !served[node] && leftover[node] == ""
 }
 
 // leftoverServers lists the server workloads of this system on nodes it no longer
