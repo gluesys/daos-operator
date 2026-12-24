@@ -60,6 +60,8 @@ spec:
 	Expect(jsonpath("pv", pv, ".spec.csi.volumeHandle")).To(HavePrefix("agent-socket:"))
 	Expect(kubectl("get", "daoscontainer", "-o", "name")).To(BeEmpty(), "an agent socket volume makes no DaosContainer")
 	// the agent's network (spec.clientAgent.hostNetwork defaults to the host's) and its nodes
+	// readOnly on the claim: without it the kubelet has the runtime relabel the volume on an
+	// SELinux node, which fails on the read-only mount and the container is never created
 	apply(fmt.Sprintf(`apiVersion: v1
 kind: Pod
 metadata: {name: e2e-agent}
@@ -73,7 +75,7 @@ spec:
       image: %s
       command: [sh, -c, %q]
       volumeMounts: [{name: agent, mountPath: /var/run/daos_agent}]
-  volumes: [{name: agent, persistentVolumeClaim: {claimName: e2e-agent}}]`, k, v,
+  volumes: [{name: agent, persistentVolumeClaim: {claimName: e2e-agent, readOnly: true}}]`, k, v,
 		jsonpath("daossystem", sysName, ".spec.images.client"),
 		`set -e
 test -S /var/run/daos_agent/daos_agent.sock

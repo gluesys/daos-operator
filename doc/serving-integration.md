@@ -45,7 +45,10 @@ Every item comes from a failure that was measured. The **Why** column says what 
 A pod that may not use a hostPath volume (Run:ai data sources, Pod Security baseline) can take
 item 1 from a PVC instead: with `csi.agentSocketVolume.enabled` the chart creates StorageClass
 `daos-agent` (daos-csi `type: agent-socket`), and a claim of it is the node agent's socket
-directory, bound read-only. Mount it at `/var/run/daos_agent`. It replaces item 1 only: items 2
+directory, bound read-only. Mount it at `/var/run/daos_agent`, with `readOnly: true` on the pod's
+`persistentVolumeClaim` volume: on a node with SELinux the container runtime otherwise tries to
+relabel the volume, fails on the read-only mount (`relabel failed ... read-only file system`) and
+the container is not created. It replaces item 1 only: items 2
 and 3 still apply, and the pod must run where the agent runs. A PVC is not checked by Pod Security,
 so limit the namespaces that may use the class (Tier 1 case 18).
 
