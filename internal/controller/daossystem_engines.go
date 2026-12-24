@@ -91,8 +91,11 @@ func setEnginesCondition(sys *daosv1alpha1.DaosSystem, status *daosv1alpha1.Daos
 	for _, r := range status.Ranks {
 		switch {
 		case served[r.Node]:
-		case r.State == memberAdminExcluded && leftoverOf(leftover, r.Node) != "":
-			unfinished = append(unfinished, fmt.Sprintf("rank %d at %s (StatefulSet %s)", r.Rank, r.Node, leftoverOf(leftover, r.Node)))
+		case r.State == memberAdminExcluded && leftover[r.Node] != "":
+			unfinished = append(unfinished, fmt.Sprintf("rank %d at %s (StatefulSet %s)", r.Rank, r.Node, leftover[r.Node]))
+		case r.State == memberAdminExcluded && leftover[leftoverUnresolved] != "":
+			unfinished = append(unfinished, fmt.Sprintf("rank %d at %s (perhaps StatefulSet %s, whose Node is deleted and which records no address)",
+				r.Rank, r.Node, leftover[leftoverUnresolved]))
 		case r.State == memberAdminExcluded:
 			retired = append(retired, fmt.Sprintf("rank %d at %s", r.Rank, r.Node))
 		default:
@@ -179,7 +182,8 @@ func rankRetired(served map[string]bool, leftover map[string]string, node, state
 }
 
 // leftoverUnresolved keys, in leftoverServers' map, a left-over server workload whose Node
-// object is gone: no rank can be matched to it any more (no Node name is empty).
+// object is gone and that records no control address (made by an operator before
+// annServerControlAddr): no rank can be matched to it (no Node name is empty).
 const leftoverUnresolved = ""
 
 // leftoverOf is the left-over server workload a rank at node may belong to: the one on
@@ -220,9 +224,14 @@ func (r *DaosSystemReconciler) leftoverServers(ctx context.Context, sys *daosv1a
 		n := &corev1.Node{}
 		if err := r.Get(ctx, types.NamespacedName{Name: node}, n); err != nil {
 			if apierrors.IsNotFound(err) {
-				// the Node went first: its address, which is all a rank there is known by,
-				// is gone with it, so no excluded rank can be told apart from this workload's
-				out[leftoverUnresolved] = sts.Name
+				// the Node went first: the address the workload recorded while it was
+				// served still ties its ranks to it. One made before that record has
+				// none, and then no excluded rank can be told apart from its own.
+				if addr := sts.Annotations[annServerControlAddr]; addr != "" {
+					out[addr] = sts.Name
+				} else {
+					out[leftoverUnresolved] = sts.Name
+				}
 				continue
 			}
 			return nil, err

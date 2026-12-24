@@ -381,18 +381,35 @@ var _ = Describe("DaosSystem Controller", func() {
 		Expect(c.Message).To(HavePrefix("rank 1 at 10.0.0.2 (StatefulSet t1-server-n2)"))
 		Expect(cond(sys, daosv1alpha1.ConditionReady).Status).To(Equal(metav1.ConditionFalse))
 
-		By("the Node object goes first: its address goes with it, and the rank is still not retired")
-		// the rank is known by its address only; with the Node gone nothing ties the
-		// address to the workload, so no excluded rank may count as retired while it is there
+		By("the Node object goes first: the address the workload recorded still ties its rank to it")
+		// a rank is known by its address only; rank 2 on another node gone for good stays retired
+		f.set("system query -v", &dmg.Result{Done: true, Output: `{"response": {"members": [
+		  {"addr": "10.0.0.1:10001", "state": "joined", "rank": 0, "uuid": "u0", "fault_domain": "/n1"},
+		  {"addr": "10.0.0.2:10001", "state": "adminexcluded", "rank": 1, "uuid": "u1", "fault_domain": "/n2"},
+		  {"addr": "10.0.0.9:10001", "state": "adminexcluded", "rank": 2, "uuid": "u2", "fault_domain": "/gone"}]}, "error": null, "status": 0}`})
+		sts := &appsv1.StatefulSet{}
+		Expect(k8sClient.Get(ctx, types.NamespacedName{Namespace: "daos-test", Name: "t1-server-n2"}, sts)).To(Succeed())
+		Expect(sts.Annotations).To(HaveKeyWithValue(annServerControlAddr, "10.0.0.2"))
 		Expect(k8sClient.Delete(ctx, n2)).To(Succeed())
 		reconcileWith(f)
 		sys = getSys()
 		c = cond(sys, daosv1alpha1.ConditionEnginesReady)
 		Expect(c.Reason).To(Equal("ExcludedServerRemains"))
-		Expect(c.Message).To(HavePrefix("rank 1 at 10.0.0.2 (StatefulSet t1-server-n2)"))
+		Expect(c.Message).To(HavePrefix("rank 1 at 10.0.0.2 (StatefulSet t1-server-n2):"))
+		Expect(c.Message).NotTo(ContainSubstring("rank 2"), "a retired rank elsewhere is not tied to this workload")
 		Expect(cond(sys, daosv1alpha1.ConditionReady).Status).To(Equal(metav1.ConditionFalse))
-		Expect(rankRetired(map[string]bool{}, map[string]string{leftoverUnresolved: "t1-server-n2"}, "10.0.0.2", memberAdminExcluded)).
+
+		By("a workload from before the address record: no excluded rank can be told apart from its own")
+		delete(sts.Annotations, annServerControlAddr)
+		Expect(k8sClient.Update(ctx, sts)).To(Succeed())
+		reconcileWith(f)
+		c = cond(getSys(), daosv1alpha1.ConditionEnginesReady)
+		Expect(c.Reason).To(Equal("ExcludedServerRemains"))
+		Expect(c.Message).To(ContainSubstring("rank 1 at 10.0.0.2 (perhaps StatefulSet t1-server-n2, whose Node is deleted and which records no address)"))
+		Expect(rankRetired(map[string]bool{}, map[string]string{leftoverUnresolved: "t1-server-n2"}, "10.0.0.9", memberAdminExcluded)).
 			To(BeFalse(), "the upgrade's Verifying uses the same rule")
+		Expect(rankRetired(map[string]bool{}, map[string]string{"10.0.0.2": "t1-server-n2"}, "10.0.0.9", memberAdminExcluded)).
+			To(BeTrue(), "a workload whose address is known holds back its own ranks only")
 
 		By("with the workload deleted the rank is retired and the rest decides")
 		Expect(k8sClient.Delete(ctx, &appsv1.StatefulSet{ObjectMeta: metav1.ObjectMeta{Namespace: "daos-test", Name: "t1-server-n2"}})).To(Succeed())
@@ -1469,6 +1486,17 @@ var _ = Describe("DaosSystem Controller", func() {
 		Expect(getSys().Status.Upgrade.Phase).To(Equal(upgradeVerifying))
 
 		By("verify waits for a rank excluded on a server node, but not for a retired one")
+		// a server workload left on another node (n3, outside the selector) holds no rank of
+		// the retired node: it must not hold the upgrade back
+		left := map[string]string{daosv1alpha1.LabelSystem: sysName, daosv1alpha1.LabelNode: "n3", daosv1alpha1.LabelRole: "server"}
+		Expect(k8sClient.Create(ctx, &appsv1.StatefulSet{
+			ObjectMeta: metav1.ObjectMeta{Namespace: "daos-test", Name: "t1-server-n3", Labels: left},
+			Spec: appsv1.StatefulSetSpec{Selector: &metav1.LabelSelector{MatchLabels: left},
+				Template: corev1.PodTemplateSpec{ObjectMeta: metav1.ObjectMeta{Labels: left},
+					Spec: corev1.PodSpec{Containers: []corev1.Container{{Name: serverContainer, Image: "s"}}}}}})).To(Succeed())
+		DeferCleanup(func() {
+			_ = k8sClient.Delete(ctx, &appsv1.StatefulSet{ObjectMeta: metav1.ObjectMeta{Namespace: "daos-test", Name: "t1-server-n3"}})
+		})
 		// rank 2 was excluded on a node taken out for good: DAOS 2.8 keeps it in the list
 		// and it never joins, so waiting for it ran the upgrade into its timeout
 		f.set("system query -v", &dmg.Result{Done: true, Output: `{"response": {"members": [

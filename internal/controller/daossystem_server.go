@@ -170,8 +170,14 @@ func hugepagesQuantity(sys *daosv1alpha1.DaosSystem) (resource.Quantity, bool) {
 	return resource.Quantity{}, false
 }
 
+// annServerControlAddr on a server StatefulSet records its node's control address. A rank
+// is known by that address only, and once the node leaves the selector and its Node object
+// is deleted, this is what still ties the rank to a server workload left behind
+// (leftoverServers).
+const annServerControlAddr = "daos.gluesys.com/control-addr"
+
 // ensureServer creates or updates the pinned StatefulSet for one node.
-func (r *DaosSystemReconciler) ensureServer(ctx context.Context, sys *daosv1alpha1.DaosSystem, ns, node, configMap string, engines []render.Engine, certsSecret string) error {
+func (r *DaosSystemReconciler) ensureServer(ctx context.Context, sys *daosv1alpha1.DaosSystem, ns, node, controlAddr, configMap string, engines []render.Engine, certsSecret string) error {
 	name := serverWorkloadName(sys, node)
 	if !serverEnabled(sys) {
 		sts := &appsv1.StatefulSet{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: ns}}
@@ -198,6 +204,12 @@ func (r *DaosSystemReconciler) ensureServer(ctx context.Context, sys *daosv1alph
 	sts := &appsv1.StatefulSet{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: ns}}
 	_, err := controllerutil.CreateOrUpdate(ctx, r.Client, sts, func() error {
 		labelManaged(&sts.ObjectMeta, sys, node)
+		if controlAddr != "" {
+			if sts.Annotations == nil {
+				sts.Annotations = map[string]string{}
+			}
+			sts.Annotations[annServerControlAddr] = controlAddr
+		}
 		sts.Spec.Replicas = ptr.To(int32(1))
 		sts.Spec.ServiceName = sys.Name + "-server"
 		sts.Spec.Selector = &metav1.LabelSelector{MatchLabels: map[string]string{daosv1alpha1.LabelSystem: sys.Name, daosv1alpha1.LabelNode: node, daosv1alpha1.LabelRole: "server"}}
