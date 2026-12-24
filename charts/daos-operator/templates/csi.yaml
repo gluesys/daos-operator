@@ -55,6 +55,14 @@
 {{- /* agent socket volumes (daos-csi StorageClass type agent-socket, after v0.3.8): the node plugin
      binds the node agent's socket dir into pods, so the node agent must run there */}}
 {{- $asv := .Values.csi.agentSocketVolume | default dict }}
+{{- /* a release upgraded with --reuse-values has no storageClass key yet: the class is made
+     unless create is set to false */}}
+{{- $asvClass := $asv.storageClass | default dict }}
+{{- $asvClassCreate := true }}
+{{- if hasKey $asvClass "create" }}{{- $asvClassCreate = $asvClass.create }}{{- end }}
+{{- /* where the node plugin sees the node agent's socket dir: a path of its own, as the host
+     path may be /var/run/daos_agent, where process mode mounts its sidecar's socket */}}
+{{- $asvDir := "/run/daos-csi/node-agent" }}
 {{- if $asv.enabled }}
 {{- if and .Values.system.create (eq $sys .Values.system.name) (not ((.Values.system.spec.clientAgent | default dict).enabled)) (not $mp.agentSocketHostPath) }}
 {{- fail "csi.agentSocketVolume gives pods the node agent's socket: enable system.spec.clientAgent (with a nodeSelector covering csi.nodeSelector), or set csi.mountPod.agentSocketHostPath to an agent you run yourself" }}
@@ -394,7 +402,7 @@ spec:
             {{- if .Values.csi.multiUser }}{{ $dfuse = prepend $dfuse "--multi-user" | uniq }}{{ end }}
             {{- with $dfuse }}, {{ printf "--dfuse-args=%s" (join "," .) | quote }}{{ end }}
             {{- if gt $maxVols 0 }}, "--max-volumes-per-node={{ $maxVols }}"{{ end }}
-            {{- if $asv.enabled }}, {{ printf "--agent-socket-dir=%s" $agentDir | quote }}{{ end }}
+            {{- if $asv.enabled }}, {{ printf "--agent-socket-dir=%s" $asvDir | quote }}{{ end }}
             {{- if $fab.subnet }}, {{ printf "--fabric-subnet=%s" $fab.subnet | quote }}{{ with $fab.provider }}, {{ printf "--fabric-provider=%s" . | quote }}{{ end }}{{ with $fab.domain }}, {{ printf "--fabric-domain=%s" . | quote }}{{ end }}{{ end }}
             {{- if eq $mm "pod" }}, "--mount-mode=pod", "--mount-namespace={{ $ns }}", {{ printf "--mount-image=%s" ($mp.image | default .Values.system.spec.images.client) | quote }}, {{ printf "--mount-agent-dir=%s" $agentDir | quote }}, {{ printf "--mount-priority-class=%s" ($mp.priorityClassName | default "system-node-critical") | quote }}
             {{- with $mp.memory }}, {{ printf "--mount-memory=%s" . | quote }}{{ end }}
@@ -418,9 +426,9 @@ spec:
             - {name: kubelet, mountPath: {{ .Values.csi.kubeletDir }}, mountPropagation: Bidirectional}
             - {name: staging, mountPath: /var/lib/daos-csi, mountPropagation: Bidirectional}
             {{- if $asv.enabled }}
-            # the node agent's socket dir at its host path, for agent socket volumes; HostToContainer
-            # so an agent started after this pod is seen
-            - {name: nodeagent, mountPath: {{ $agentDir }}, mountPropagation: HostToContainer, readOnly: true}
+            # the node agent's socket dir, for agent socket volumes; HostToContainer so an agent
+            # started after this pod is seen
+            - {name: nodeagent, mountPath: {{ $asvDir }}, mountPropagation: HostToContainer, readOnly: true}
             {{- end }}
             - {name: dev, mountPath: /dev}
             {{- if $tls }}
@@ -479,12 +487,12 @@ metadata:
 driver: {{ .Values.csi.driverName }}
 deletionPolicy: {{ .Values.csi.snapshots.volumeSnapshotClass.deletionPolicy }}
 {{- end }}
-{{- if and $asv.enabled ($asv.storageClass | default dict).create }}
+{{- if and $asv.enabled $asvClassCreate }}
 ---
 apiVersion: storage.k8s.io/v1
 kind: StorageClass
 metadata:
-  name: {{ $asv.storageClass.name | default "daos-agent" }}
+  name: {{ $asvClass.name | default "daos-agent" }}
   labels:
     {{- include "daos-operator.labels" $ | nindent 4 }}
 provisioner: {{ .Values.csi.driverName }}
