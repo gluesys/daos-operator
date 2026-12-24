@@ -93,6 +93,9 @@ func setEnginesCondition(sys *daosv1alpha1.DaosSystem, status *daosv1alpha1.Daos
 		case served[r.Node]:
 		case r.State == memberAdminExcluded && leftover[r.Node] != "":
 			unfinished = append(unfinished, fmt.Sprintf("rank %d at %s (StatefulSet %s)", r.Rank, r.Node, leftover[r.Node]))
+		case r.State == memberAdminExcluded && leftover[leftoverUnresolved] != "":
+			unfinished = append(unfinished, fmt.Sprintf("rank %d at %s (perhaps StatefulSet %s, whose Node is deleted and which records no address)",
+				r.Rank, r.Node, leftover[leftoverUnresolved]))
 		case r.State == memberAdminExcluded:
 			retired = append(retired, fmt.Sprintf("rank %d at %s", r.Rank, r.Node))
 		default:
@@ -151,19 +154,45 @@ func setEnginesCondition(sys *daosv1alpha1.DaosSystem, status *daosv1alpha1.Daos
 // retiredRanks counts the ranks setEnginesCondition leaves out: excluded by an
 // administrator, on a node where this DaosSystem has no server workload.
 func retiredRanks(status *daosv1alpha1.DaosSystemStatus, leftover map[string]string) int32 {
+	served := servedNodes(status)
+	var n int32
+	for _, r := range status.Ranks {
+		if rankRetired(served, leftover, r.Node, r.State) {
+			n++
+		}
+	}
+	return n
+}
+
+// servedNodes are the nodes where this DaosSystem renders a server workload.
+func servedNodes(status *daosv1alpha1.DaosSystemStatus) map[string]bool {
 	served := map[string]bool{}
 	for _, nc := range status.NodeConfigs {
 		if nc.Workload != "" {
 			served[nc.Node] = true
 		}
 	}
-	var n int32
-	for _, r := range status.Ranks {
-		if !served[r.Node] && r.State == memberAdminExcluded && leftover[r.Node] == "" {
-			n++
-		}
+	return served
+}
+
+// rankRetired is the rule setEnginesCondition names a rank "retired" by: excluded by an
+// administrator, on a node with no server workload of this system, rendered or left over.
+func rankRetired(served map[string]bool, leftover map[string]string, node, state string) bool {
+	return state == memberAdminExcluded && !served[node] && leftoverOf(leftover, node) == ""
+}
+
+// leftoverUnresolved keys, in leftoverServers' map, a left-over server workload whose Node
+// object is gone and that records no control address (made by an operator before
+// annServerControlAddr): no rank can be matched to it (no Node name is empty).
+const leftoverUnresolved = ""
+
+// leftoverOf is the left-over server workload a rank at node may belong to: the one on
+// that node, else one whose node cannot be resolved, which may be any rank's.
+func leftoverOf(leftover map[string]string, node string) string {
+	if sts := leftover[node]; sts != "" {
+		return sts
 	}
-	return n
+	return leftover[leftoverUnresolved]
 }
 
 // leftoverServers lists the server workloads of this system on nodes it no longer
@@ -192,9 +221,21 @@ func (r *DaosSystemReconciler) leftoverServers(ctx context.Context, sys *daosv1a
 			continue
 		}
 		out[node] = sts.Name
+		// every address the workload recorded while it was served still ties its ranks
+		// to it: the engine may be registered under an older one than the Node has now,
+		// and the Node may be gone.
+		recorded := recordedAddrs(sts.Annotations)
+		for _, addr := range recorded {
+			out[addr] = sts.Name
+		}
 		n := &corev1.Node{}
 		if err := r.Get(ctx, types.NamespacedName{Name: node}, n); err != nil {
 			if apierrors.IsNotFound(err) {
+				// one made before that record has none, and then no excluded rank can
+				// be told apart from its own.
+				if len(recorded) == 0 {
+					out[leftoverUnresolved] = sts.Name
+				}
 				continue
 			}
 			return nil, err

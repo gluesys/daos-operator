@@ -21,6 +21,7 @@ import (
 	"context"
 	"fmt"
 	"path"
+	"slices"
 	"sort"
 	"strings"
 
@@ -170,8 +171,42 @@ func hugepagesQuantity(sys *daosv1alpha1.DaosSystem) (resource.Quantity, bool) {
 	return resource.Quantity{}, false
 }
 
+// annServerControlAddr on a server StatefulSet records the control addresses its node has
+// had, comma separated, oldest first. A rank is known by an address only, and once the node
+// leaves the selector this is what still ties the rank to a server workload left behind
+// (leftoverServers). A changed address is added, not swapped in: the StatefulSet updates
+// OnDelete, so its engine may still be registered under the old one.
+const annServerControlAddr = "daos.gluesys.com/control-addr"
+
+// maxRecordedAddrs bounds annServerControlAddr; the oldest addresses drop off first.
+const maxRecordedAddrs = 8
+
+// recordedAddrs is the addresses annServerControlAddr holds.
+func recordedAddrs(ann map[string]string) []string {
+	var out []string
+	for _, a := range strings.Split(ann[annServerControlAddr], ",") {
+		if a = strings.TrimSpace(a); a != "" {
+			out = append(out, a)
+		}
+	}
+	return out
+}
+
+// recordAddr adds addr to the addresses in annServerControlAddr, keeping the newest
+// maxRecordedAddrs.
+func recordAddr(ann map[string]string, addr string) string {
+	addrs := recordedAddrs(ann)
+	if !slices.Contains(addrs, addr) {
+		addrs = append(addrs, addr)
+	}
+	if len(addrs) > maxRecordedAddrs {
+		addrs = addrs[len(addrs)-maxRecordedAddrs:]
+	}
+	return strings.Join(addrs, ",")
+}
+
 // ensureServer creates or updates the pinned StatefulSet for one node.
-func (r *DaosSystemReconciler) ensureServer(ctx context.Context, sys *daosv1alpha1.DaosSystem, ns, node, configMap string, engines []render.Engine, certsSecret string) error {
+func (r *DaosSystemReconciler) ensureServer(ctx context.Context, sys *daosv1alpha1.DaosSystem, ns, node, controlAddr, configMap string, engines []render.Engine, certsSecret string) error {
 	name := serverWorkloadName(sys, node)
 	if !serverEnabled(sys) {
 		sts := &appsv1.StatefulSet{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: ns}}
@@ -198,6 +233,12 @@ func (r *DaosSystemReconciler) ensureServer(ctx context.Context, sys *daosv1alph
 	sts := &appsv1.StatefulSet{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: ns}}
 	_, err := controllerutil.CreateOrUpdate(ctx, r.Client, sts, func() error {
 		labelManaged(&sts.ObjectMeta, sys, node)
+		if controlAddr != "" {
+			if sts.Annotations == nil {
+				sts.Annotations = map[string]string{}
+			}
+			sts.Annotations[annServerControlAddr] = recordAddr(sts.Annotations, controlAddr)
+		}
 		sts.Spec.Replicas = ptr.To(int32(1))
 		sts.Spec.ServiceName = sys.Name + "-server"
 		sts.Spec.Selector = &metav1.LabelSelector{MatchLabels: map[string]string{daosv1alpha1.LabelSystem: sys.Name, daosv1alpha1.LabelNode: node, daosv1alpha1.LabelRole: "server"}}

@@ -368,8 +368,21 @@ var _ = Describe("DaosSystem Controller", func() {
 		Expect(cond(sys, daosv1alpha1.ConditionEnginesReady).Reason).To(Equal("EnginesDown"))
 		Expect(cond(sys, daosv1alpha1.ConditionReady).Status).To(Equal(metav1.ConditionFalse))
 
-		By("the node leaves the selector but its server workload is still there: the removal is not finished")
+		By("the node's address changes while it is served: the workload keeps the old one too")
+		// the StatefulSet updates OnDelete, so the engine is still registered as 10.0.0.2
 		n2 := &corev1.Node{}
+		Expect(k8sClient.Get(ctx, types.NamespacedName{Name: "n2"}, n2)).To(Succeed())
+		if n2.Annotations == nil {
+			n2.Annotations = map[string]string{}
+		}
+		n2.Annotations[daosv1alpha1.AnnotationControlAddr] = "10.0.0.22"
+		Expect(k8sClient.Update(ctx, n2)).To(Succeed())
+		reconcileWith(f)
+		sts := &appsv1.StatefulSet{}
+		Expect(k8sClient.Get(ctx, types.NamespacedName{Namespace: "daos-test", Name: "t1-server-n2"}, sts)).To(Succeed())
+		Expect(sts.Annotations).To(HaveKeyWithValue(annServerControlAddr, "10.0.0.2,10.0.0.22"))
+
+		By("the node leaves the selector but its server workload is still there: the removal is not finished")
 		Expect(k8sClient.Get(ctx, types.NamespacedName{Name: "n2"}, n2)).To(Succeed())
 		delete(n2.Labels, daosv1alpha1.LabelRole)
 		Expect(k8sClient.Update(ctx, n2)).To(Succeed())
@@ -380,6 +393,38 @@ var _ = Describe("DaosSystem Controller", func() {
 		Expect(c.Reason).To(Equal("ExcludedServerRemains"))
 		Expect(c.Message).To(HavePrefix("rank 1 at 10.0.0.2 (StatefulSet t1-server-n2)"))
 		Expect(cond(sys, daosv1alpha1.ConditionReady).Status).To(Equal(metav1.ConditionFalse))
+
+		By("the Node object goes first: the address the workload recorded still ties its rank to it")
+		// a rank is known by its address only; rank 2 on another node gone for good stays retired
+		f.set("system query -v", &dmg.Result{Done: true, Output: `{"response": {"members": [
+		  {"addr": "10.0.0.1:10001", "state": "joined", "rank": 0, "uuid": "u0", "fault_domain": "/n1"},
+		  {"addr": "10.0.0.2:10001", "state": "adminexcluded", "rank": 1, "uuid": "u1", "fault_domain": "/n2"},
+		  {"addr": "10.0.0.9:10001", "state": "adminexcluded", "rank": 2, "uuid": "u2", "fault_domain": "/gone"}]}, "error": null, "status": 0}`})
+		Expect(k8sClient.Get(ctx, types.NamespacedName{Namespace: "daos-test", Name: "t1-server-n2"}, sts)).To(Succeed())
+		Expect(sts.Annotations).To(HaveKeyWithValue(annServerControlAddr, "10.0.0.2,10.0.0.22"))
+		Expect(k8sClient.Delete(ctx, n2)).To(Succeed())
+		reconcileWith(f)
+		sys = getSys()
+		c = cond(sys, daosv1alpha1.ConditionEnginesReady)
+		Expect(c.Reason).To(Equal("ExcludedServerRemains"))
+		Expect(c.Message).To(HavePrefix("rank 1 at 10.0.0.2 (StatefulSet t1-server-n2):"))
+		Expect(c.Message).NotTo(ContainSubstring("rank 2"), "a retired rank elsewhere is not tied to this workload")
+		Expect(cond(sys, daosv1alpha1.ConditionReady).Status).To(Equal(metav1.ConditionFalse))
+
+		By("a workload from before the address record: no excluded rank can be told apart from its own")
+		delete(sts.Annotations, annServerControlAddr)
+		Expect(k8sClient.Update(ctx, sts)).To(Succeed())
+		reconcileWith(f)
+		c = cond(getSys(), daosv1alpha1.ConditionEnginesReady)
+		Expect(c.Reason).To(Equal("ExcludedServerRemains"))
+		Expect(c.Message).To(ContainSubstring("rank 1 at 10.0.0.2 (perhaps StatefulSet t1-server-n2, whose Node is deleted and which records no address)"))
+		Expect(rankRetired(map[string]bool{}, map[string]string{leftoverUnresolved: "t1-server-n2"}, "10.0.0.9", memberAdminExcluded)).
+			To(BeFalse(), "the upgrade's Verifying uses the same rule")
+		Expect(rankRetired(map[string]bool{}, map[string]string{"10.0.0.2": "t1-server-n2"}, "10.0.0.9", memberAdminExcluded)).
+			To(BeTrue(), "a workload whose address is known holds back its own ranks only")
+		Expect(recordAddr(map[string]string{annServerControlAddr: "10.0.0.2"}, "10.0.0.2")).To(Equal("10.0.0.2"))
+		long := map[string]string{annServerControlAddr: "a1,a2,a3,a4,a5,a6,a7,a8"}
+		Expect(recordAddr(long, "a9")).To(Equal("a2,a3,a4,a5,a6,a7,a8,a9"), "the oldest address drops off")
 
 		By("with the workload deleted the rank is retired and the rest decides")
 		Expect(k8sClient.Delete(ctx, &appsv1.StatefulSet{ObjectMeta: metav1.ObjectMeta{Namespace: "daos-test", Name: "t1-server-n2"}})).To(Succeed())
@@ -1454,9 +1499,52 @@ var _ = Describe("DaosSystem Controller", func() {
 		f.set("system start", &dmg.Result{Done: true, Output: dmgOK})
 		reconcileWith(f)
 		Expect(getSys().Status.Upgrade.Phase).To(Equal(upgradeVerifying))
+
+		By("verify waits for a rank excluded on a server node, but not for a retired one")
+		// a server workload left on another node (n3, outside the selector) holds no rank of
+		// the retired node: it must not hold the upgrade back
+		left := map[string]string{daosv1alpha1.LabelSystem: sysName, daosv1alpha1.LabelNode: "n3", daosv1alpha1.LabelRole: "server"}
+		Expect(k8sClient.Create(ctx, &appsv1.StatefulSet{
+			ObjectMeta: metav1.ObjectMeta{Namespace: "daos-test", Name: "t1-server-n3", Labels: left},
+			Spec: appsv1.StatefulSetSpec{Selector: &metav1.LabelSelector{MatchLabels: left},
+				Template: corev1.PodTemplateSpec{ObjectMeta: metav1.ObjectMeta{Labels: left},
+					Spec: corev1.PodSpec{Containers: []corev1.Container{{Name: serverContainer, Image: "s"}}}}}})).To(Succeed())
+		DeferCleanup(func() {
+			_ = k8sClient.Delete(ctx, &appsv1.StatefulSet{ObjectMeta: metav1.ObjectMeta{Namespace: "daos-test", Name: "t1-server-n3"}})
+		})
+		// rank 2 was excluded on a node taken out for good: DAOS 2.8 keeps it in the list
+		// and it never joins, so waiting for it ran the upgrade into its timeout
+		f.set("system query -v", &dmg.Result{Done: true, Output: `{"response": {"members": [
+		  {"addr": "10.0.0.1:10001", "state": "joined", "rank": 0, "uuid": "u0", "fault_domain": "/n1"},
+		  {"addr": "10.0.0.2:10001", "state": "adminexcluded", "rank": 1, "uuid": "u1", "fault_domain": "/n2"},
+		  {"addr": "10.0.0.9:10001", "state": "adminexcluded", "rank": 2, "uuid": "u2", "fault_domain": "/gone"}]}, "error": null, "status": 0}`})
+		// while that workload records the rank's address the rank may be its own: the upgrade
+		// waits and names the workload, whose removal is the way out
+		leftSts := &appsv1.StatefulSet{}
+		Expect(k8sClient.Get(ctx, types.NamespacedName{Namespace: "daos-test", Name: "t1-server-n3"}, leftSts)).To(Succeed())
+		leftSts.Annotations = map[string]string{annServerControlAddr: "10.0.0.9,10.0.0.33"}
+		Expect(k8sClient.Update(ctx, leftSts)).To(Succeed())
+		reconcileWith(f)
+		sys = getSys()
+		Expect(sys.Status.Upgrade.Phase).To(Equal(upgradeVerifying))
+		Expect(sys.Status.Upgrade.Message).To(Equal("1/3 ranks joined; rank 1 adminexcluded, " +
+			"rank 2 adminexcluded at 10.0.0.9 (StatefulSet t1-server-n3 is left on a node at that address; delete it if its node is out for good)"))
+		leftSts.Annotations = nil
+		Expect(k8sClient.Update(ctx, leftSts)).To(Succeed())
+		reconcileWith(f)
+		sys = getSys()
+		Expect(sys.Status.Upgrade.Phase).To(Equal(upgradeVerifying))
+		Expect(sys.Status.Upgrade.Message).To(Equal("1/2 ranks joined; rank 1 adminexcluded; " +
+			"not counted, excluded by an administrator on a node without a server pod: rank 2 at 10.0.0.9"))
+		f.set("system query -v", &dmg.Result{Done: true, Output: `{"response": {"members": [
+		  {"addr": "10.0.0.1:10001", "state": "joined", "rank": 0, "uuid": "u0", "fault_domain": "/n1"},
+		  {"addr": "10.0.0.2:10001", "state": "joined", "rank": 1, "uuid": "u1", "fault_domain": "/n2"},
+		  {"addr": "10.0.0.9:10001", "state": "adminexcluded", "rank": 2, "uuid": "u2", "fault_domain": "/gone"}]}, "error": null, "status": 0}`})
 		reconcileWith(f)
 		sys = getSys()
 		Expect(sys.Status.Upgrade.Phase).To(Equal(upgradeCompleted))
+		Expect(sys.Status.Upgrade.Message).To(Equal("2 ranks joined on s2; " +
+			"not counted, excluded by an administrator on a node without a server pod: rank 2 at 10.0.0.9"))
 		Expect(sys.Status.Upgrade.FinishedAt).NotTo(BeNil())
 		Expect(sys.Status.ObservedVersion).To(Equal("2.8.1"))
 		Expect(sys.Spec.Upgrade.Approved).To(BeFalse(), "one-shot approval")
