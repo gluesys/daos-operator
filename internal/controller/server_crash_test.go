@@ -39,6 +39,12 @@ func TestPodNotReadyMessageCarriesTheCrashCause(t *testing.T) {
 		t.Errorf("only the first error line is wanted, got %q", msg)
 	}
 
+	// DAOS 2.8.2 reports the same refusal under another code: the hint follows the text
+	p.Status.ContainerStatuses[0].LastTerminationState.Terminated.Message = strings.ReplaceAll(thp, "code = 623", "code = 624")
+	if msg := podNotReadyMessage(p); !strings.Contains(msg, "code = 624") || !strings.Contains(msg, "disableTHP") {
+		t.Errorf("code 624: message %q lacks the code or the hint", msg)
+	}
+
 	// no termination message: unchanged wording
 	p.Status.ContainerStatuses[0].LastTerminationState = corev1.ContainerState{}
 	if got := podNotReadyMessage(p); got != "server pod daos-server-n1-0: CrashLoopBackOff" {

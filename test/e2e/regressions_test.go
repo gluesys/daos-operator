@@ -62,11 +62,12 @@ var _ = Describe("Regressions", Label("regression"), Ordered, func() {
 		}
 	}
 
-	// Case 9. THP on and hostprep off: daos_server refuses to start with code 623. hostprep does not
-	// manage THP either (design 13절), so the cause must reach ServersReady.
+	// Case 9. THP on and hostprep off: daos_server refuses to start (code 623 in DAOS 2.8.0, 624 in
+	// 2.8.2). hostprep does not manage THP either (design 13절), so the cause and the operator's
+	// hint must reach ServersReady.
 	It("names THP when the server refuses to start (case 9)", func() {
 		fresh("neg-thp", func() { onNode("echo always > /sys/kernel/mm/transparent_hugepage/enabled") })
-		Eventually(condMsg("ServersReady")).WithTimeout(coldStart).Should(ContainSubstring("code = 623"),
+		Eventually(condMsg("ServersReady")).WithTimeout(coldStart).Should(And(ContainSubstring("transparent hugepage (THP) enabled"), ContainSubstring("disableTHP")),
 			"ServersReady must say the server stopped because THP is enabled")
 	})
 

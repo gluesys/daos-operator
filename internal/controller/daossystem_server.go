@@ -390,7 +390,8 @@ func podNotReadyMessage(p corev1.Pod) string {
 		}
 		if cause != "" {
 			msg += ": " + cause
-			if strings.Contains(cause, "code = 623") {
+			// by its text: the fault code moved between DAOS releases (623 in 2.8.0, 624 in 2.8.2)
+			if strings.Contains(cause, "transparent hugepage (THP) enabled") {
 				msg += "; " + thpHint
 			}
 		}
