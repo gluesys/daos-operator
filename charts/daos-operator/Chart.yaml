@@ -4,8 +4,8 @@ apiVersion: v2
 name: daos-operator
 description: DAOS on Kubernetes - operator (DaosSystem/DaosPool/DaosContainer), host preparation, telemetry, Grafana dashboard
 type: application
-version: 0.4.8
-appVersion: "v0.3.8"
+version: 0.4.9
+appVersion: "v0.3.9"
 # native sidecars (initContainers[].restartPolicy) for the daos_agent in DaosContainer Jobs
 kubeVersion: ">=1.29.0-0"
 home: https://github.com/gluesys/daos-operator
