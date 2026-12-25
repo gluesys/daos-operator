@@ -24,7 +24,8 @@
 #
 # The chart's CSI image defaults to the chart's appVersion, so the CSI build is
 # published under the operator's version even when CSI itself did not change
-# (v0.3.8 is the v0.3.7 build, 2799ddc5).
+# (v0.3.8 is the v0.3.7 build, 2799ddc5). v0.3.9 is a new build, 6c941966: the
+# agent socket volume (daos-csi !21).
 #
 # Needs: docker login ghcr.io with a token carrying write:packages.
 # Afterwards each package must be set to Public once (GitHub defaults to private).
@@ -33,14 +34,14 @@ set -euo pipefail
 SRC=${SRC_REGISTRY:-registry.gitlab.gluesys.com/exastor}
 DST=${DST_REGISTRY:-ghcr.io/${GHCR_OWNER:-gluesys}}
 DRY=${1:-}
-OPERATOR_TAG=${OPERATOR_TAG:-v0.3.8}
+OPERATOR_TAG=${OPERATOR_TAG:-v0.3.9}
 OPERATOR_SRC_TAG=${OPERATOR_SRC_TAG:-$(git rev-parse --short=8 "${OPERATOR_TAG}^{commit}")}
 
 # source path : destination name : tag (source tag:destination tag when they differ)
 IMAGES=(
   "daos-operator/daos-operator:daos-operator:${OPERATOR_SRC_TAG}:${OPERATOR_TAG}"
   "daos-operator/daos-hostprep:daos-hostprep:${OPERATOR_SRC_TAG}:${OPERATOR_TAG}"
-  "daos-csi/daos-csi:daos-csi:${CSI_SRC_TAG:-2799ddc5}:${CSI_TAG:-v0.3.8}"
+  "daos-csi/daos-csi:daos-csi:${CSI_SRC_TAG:-6c941966}:${CSI_TAG:-v0.3.9}"
   "daos-images/daos-server:daos-server:${DAOS_TAG:-2.8.0-20261124-g47deeeda}"
   "daos-images/daos-agent:daos-agent:${AGENT_TAG:-${DAOS_TAG:-2.8.0-20261218-gc2017a05}}"
   "daos-images/daos-admin:daos-admin:${DAOS_TAG:-2.8.0-20261124-g47deeeda}"
