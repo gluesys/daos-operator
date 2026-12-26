@@ -40,8 +40,11 @@ import (
 // the operator only creates the ServiceAccount and the binding.
 
 // DefaultHostPrepImage is used when spec.images.hostPrep is empty. The Helm
-// chart overrides it through the DAOS_HOSTPREP_DEFAULT_IMAGE environment variable.
-var DefaultHostPrepImage = "registry.gitlab.gluesys.com/exastor/daos-operator/daos-hostprep:latest"
+// chart overrides it through the DAOS_HOSTPREP_DEFAULT_IMAGE environment variable,
+// so this value serves an operator deployed without the chart. The public registry
+// has release tags only (no "latest"): a release sets it to the chart's appVersion,
+// which TestDefaultHostPrepImage checks.
+var DefaultHostPrepImage = "ghcr.io/gluesys/daos-hostprep:v0.3.9"
 
 func hostPrepImage(sys *daosv1alpha1.DaosSystem) string {
 	if sys.Spec.Images.HostPrep != "" {

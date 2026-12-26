@@ -89,7 +89,8 @@ kubectl -n daos-system get cm,ds -l daos.gluesys.com/system=daos-dev
 ```
 
 이미지: `make hostprep-image HOSTPREP_BASE=<daos-server 이미지>` → daos-server 위에 정적 `hostprep` 바이너리. 기본 참조는
-`registry.gitlab.gluesys.com/exastor/daos-operator/daos-hostprep`, `spec.images.hostPrep` 으로 바꿀 수 있다.
+공개 이미지 `ghcr.io/gluesys/daos-hostprep:<릴리스>`(차트로 설치하면 `hostprep.defaultImage` 또는 operator 이미지 옆의 같은 태그),
+`spec.images.hostPrep` 으로 바꿀 수 있다. 릴리스 때 코드의 `DefaultHostPrepImage` 도 차트 appVersion 과 같이 올린다(시험이 대조한다).
 
 `.status.conditions`: `NodesSelected`, `DriveConflict`, `ConfigRendered`(Partial 이면 nodeConfigs 의 message 에 이유), `ServersReady`, `EnginesReady`, `Certificates`, `Formatted`, `Telemetry`, `Upgrading`, `Ready`.
 렌더 결과는 `exastor/daos-images` 서버 엔트리포인트와 같은 2.8 키(`mgmt_svc_replicas`, agent `access_points`, control `hostlist`)를 쓴다.
