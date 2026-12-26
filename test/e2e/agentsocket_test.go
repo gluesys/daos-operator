@@ -105,6 +105,11 @@ spec:
   resources: {requests: {storage: 1Mi}}`, static)
 	kubectl("create", "namespace", other)
 	applyIn(other, claim)
+	// wait until the controller has judged the claim: it is Pending before that too
+	Eventually(func() string {
+		out, _ := runE("kubectl", "-n", other, "get", "events", "--field-selector", "involvedObject.name="+static, "-o", "jsonpath={.items[*].message}")
+		return out
+	}).WithTimeout(2 * time.Minute).Should(ContainSubstring("already bound to a different claim"))
 	Consistently(func() string {
 		out, err := runE("kubectl", "-n", other, "get", "pvc", static, "-o", "jsonpath={.status.phase}")
 		Expect(err).NotTo(HaveOccurred(), out)

@@ -54,7 +54,13 @@ so limit the namespaces that may use the class: a ResourceQuota
 (`daos-agent.storageclass.storage.k8s.io/persistentvolumeclaims: "0"`) in every namespace that may
 not, new ones included, or no class at all (`csi.agentSocketVolume.storageClass.create: false`) and
 one PersistentVolume per namespace that may, which only the claim in its `claimRef` can take
-(both ways: Tier 1 case 18, without the quota):
+(Tier 1 case 18; it does not try the quota). Neither takes back what is already there: a claim that
+is bound keeps working, and so does a pod that mounts it. When limiting a cluster that has such
+claims, list them (`kubectl get pv` with a `volumeHandle` that starts with `agent-socket:`, and
+their `claimRef`), stop the pods that use them in the namespaces that may not, delete those claims,
+and check that their PersistentVolumes are gone.
+
+The PersistentVolume and its claim:
 
 ```yaml
 apiVersion: v1
