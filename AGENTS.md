@@ -162,7 +162,7 @@ make docker-build docker-push IMG=$IMG  # Or: kind load docker-image $IMG --name
 make deploy IMG=$IMG
 
 # 3. Test
-kubectl apply -k config/samples/
+kubectl apply -k config/samples/   # without the S3Service sample: set its spec.image first
 
 # 4. Debug
 kubectl logs -n <project>-system deployment/<project>-controller-manager -c manager -f

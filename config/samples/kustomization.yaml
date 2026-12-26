@@ -6,5 +6,6 @@ resources:
 - daos_v1alpha1_daoscontainer.yaml
 - daos_v1alpha1_daoscontainersnapshot.yaml
 - daos_v1alpha1_daossnapshotpolicy.yaml
-- daos_v1alpha1_s3service.yaml
+# daos_v1alpha1_s3service.yaml is left out: its image is a placeholder. Set
+# spec.image to your build, then kubectl apply -f that file on its own.
 # +kubebuilder:scaffold:manifestskustomizesamples
