@@ -50,7 +50,50 @@ directory, bound read-only. Mount it at `/var/run/daos_agent`, with `readOnly: t
 relabel the volume, fails on the read-only mount (`relabel failed ... read-only file system`) and
 the container is not created. It replaces item 1 only: items 2
 and 3 still apply, and the pod must run where the agent runs. A PVC is not checked by Pod Security,
-so limit the namespaces that may use the class (Tier 1 case 18).
+so limit the namespaces that may use the class: a ResourceQuota
+(`daos-agent.storageclass.storage.k8s.io/persistentvolumeclaims: "0"`) in every namespace that may
+not, new ones included, or no class at all (`csi.agentSocketVolume.storageClass.create: false`) and
+one PersistentVolume per namespace that may, which only the claim in its `claimRef` can take
+(Tier 1 case 18; it does not try the quota). Neither takes back what is already there: a claim that
+is bound keeps working, and so does a pod that mounts it. When limiting a cluster that has such
+claims, list them (`kubectl get pv` with a `volumeHandle` that starts with `agent-socket:`, and
+their `claimRef`), stop the pods that use them in the namespaces that may not, delete those claims,
+and check that their PersistentVolumes are gone.
+
+The PersistentVolume and its claim:
+
+```yaml
+apiVersion: v1
+kind: PersistentVolume
+metadata: {name: daos-agent-serving}
+spec:
+  capacity: {storage: 1Mi}            # means nothing, but the claim must not ask for more
+  accessModes: [ReadWriteMany]
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: ""
+  claimRef: {namespace: serving, name: daos-agent}
+  csi:
+    driver: daos.csi.gluesys.com
+    volumeHandle: "agent-socket:daos-agent-serving"   # this prefix, and unique per PersistentVolume
+    volumeAttributes: {type: agent-socket}
+  nodeAffinity:                       # the nodes the agent runs on (spec.clientAgent.nodeSelector)
+    required:
+      nodeSelectorTerms:
+        - matchExpressions: [{key: daos.gluesys.com/client, operator: In, values: ["true"]}]
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: {name: daos-agent, namespace: serving}
+spec:
+  accessModes: [ReadWriteMany]
+  storageClassName: ""                # say it: left out, the default class is filled in
+  volumeName: daos-agent-serving
+  resources: {requests: {storage: 1Mi}}
+```
+
+A deleted claim leaves the PersistentVolume `Released`: remove `uid` and `resourceVersion` from its
+`claimRef` before a new claim can take it. The agent issues credentials for the UID of the process
+that connects, so in a namespace that has the socket also restrict the UIDs its pods may run as.
 
 A pod that cannot use hostNetwork (some serving charts cannot ask for it) can use
 `spec.clientAgent.hostNetwork: false`. That puts the agent on the pod network, and
