@@ -329,7 +329,7 @@ restored, so a cache hit can return a wrong answer (lane A needle test: 55 % cor
 vllm:
   services:
     - name: vllm-daos
-      image: registry.gitlab.gluesys.com/exastor/daos-images/vllm-lmcache-daos:0.30.0-0.5.5-20261028
+      image: <your-registry>/vllm-lmcache-daos:0.30.0-0.5.5   # built from github.com/gluesys/daos-images, fused K/V patch included
       poolRef: kvpool
       containerRef: kvlmc
       systemName: daos_k8s                       # DaosSystem spec.systemName

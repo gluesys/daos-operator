@@ -7,9 +7,9 @@ metadata:
 spec:
   version: "2.8.0"
   images:
-    server: registry.gitlab.gluesys.com/exastor/daos-images/daos-server:2.8.0-20260914
-    agent:  registry.gitlab.gluesys.com/exastor/daos-images/daos-agent:2.8.0-20260914
-    admin:  registry.gitlab.gluesys.com/exastor/daos-images/daos-admin:2.8.0-20260914
+    server: ghcr.io/gluesys/daos-server:2.8.0-20261124-g47deeeda
+    agent:  ghcr.io/gluesys/daos-agent:2.8.0-20261218-gc2017a05
+    admin:  ghcr.io/gluesys/daos-admin:2.8.0-20261124-g47deeeda
   placement: dedicated
   nodeSelector:
     daos.gluesys.com/role: storage

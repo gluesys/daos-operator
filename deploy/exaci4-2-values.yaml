@@ -1,9 +1,7 @@
 # exaci4-2 테스트베드: K8s 가 이미 도는 daos_flexa 시스템을 소비하는 배치(경로 1)
 image:
-  repository: registry.gitlab.gluesys.com/exastor/daos-operator/daos-operator
-  tag: ""                                # 배포 시 CI 태그(예: c02a1f4x)로 채운다
-imagePullSecrets:
-  - name: gitlab-registry
+  repository: ghcr.io/gluesys/daos-operator
+  tag: ""                                # 비우면 차트 appVersion
 
 system:
   create: true
@@ -19,10 +17,10 @@ system:
     provider: "ofi+verbs;ofi_rxm"
     msReplicas: 1
     images:
-      server: registry.gitlab.gluesys.com/exastor/daos-images/daos-server:2.8.0-20260914
-      agent: registry.gitlab.gluesys.com/exastor/daos-images/daos-agent:2.8.0-20260914
-      admin: registry.gitlab.gluesys.com/exastor/daos-images/daos-admin:2.8.0-20260914
-      client: registry.gitlab.gluesys.com/exastor/daos-images/daos-client:2.8.0-20260914
+      server: ghcr.io/gluesys/daos-server:2.8.0-20261124-g47deeeda
+      agent: ghcr.io/gluesys/daos-agent:2.8.0-20261218-gc2017a05
+      admin: ghcr.io/gluesys/daos-admin:2.8.0-20261124-g47deeeda
+      client: ghcr.io/gluesys/daos-client:2.8.0-20261124-g47deeeda
     server:
       enabled: false
     hostPrep:
@@ -34,9 +32,9 @@ csi:
   enabled: true
   system: daos-flexa
   image:
-    repository: registry.gitlab.gluesys.com/exastor/daos-csi/daos-csi
-    tag: "0.1.0"
-  agentImage: registry.gitlab.gluesys.com/exastor/daos-images/daos-agent:2.8.0-20260914
+    repository: ghcr.io/gluesys/daos-csi
+    tag: ""                              # 비우면 차트 appVersion
+  agentImage: ghcr.io/gluesys/daos-agent:2.8.0-20261218-gc2017a05
   nodeSelector:
     daos.gluesys.com/client: "true"        # dfuse 는 A 에서만 가능
   storageClasses:
