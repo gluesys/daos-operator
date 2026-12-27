@@ -44,7 +44,7 @@ func TestOutageCheck(t *testing.T) {
 		t.Fatal("not again inside outageWarnEvery")
 	}
 	if _, warn := outageCheck("pool/p", at(40), true, time.Time{}); !warn {
-		t.Fatal("again after outageWarnEvery while it lasts (6 h with nothing new on a test bed)")
+		t.Fatal("again after outageWarnEvery while it lasts")
 	}
 	if _, warn := outageCheck("pool/p", at(41), false, time.Time{}); warn {
 		t.Fatal("never while fine")

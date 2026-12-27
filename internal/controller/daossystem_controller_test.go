@@ -527,7 +527,7 @@ var _ = Describe("DaosSystem Controller", func() {
 		Expect(f.count(start)).To(Equal(engineRestartMax + 1))
 	})
 
-	It("stops and starts an excluded engine that a start left excluded, and keeps trying after an outage (2026-12-17)", func() {
+	It("stops and starts an excluded engine that a start left excluded, and keeps trying after an outage", func() {
 		resetEngineRestarts()
 		savedGrace, savedInterval, savedSlow := engineRestartGrace, engineRestartInterval, engineRestartSlowInterval
 		DeferCleanup(func() {
