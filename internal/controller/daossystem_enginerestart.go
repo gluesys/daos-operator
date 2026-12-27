@@ -53,18 +53,17 @@ import (
 //
 // The start does nothing for an engine that is still running but that the management service
 // marked excluded: a network partition, where SWIM excluded the ranks it could not reach and
-// the link came back with the engines alive (a GPU test bed, 2026-12-17: rank 4 and 5 stayed excluded
-// for 5 h until a human ran dmg system stop --force and start). The start then answers "no
-// errors" and the rank stays excluded. So when a start DAOS accepted for an excluded rank
-// left it excluded, the next attempt stops that engine first (`dmg system stop --force
+// the link came back with the engines alive. The start then answers "no errors" and the rank
+// stays excluded until its engine is stopped with --force and started. So when a start DAOS
+// accepted for an excluded rank left it excluded, the next attempt stops that engine first (`dmg system stop --force
 // --ranks=N`, then start): a fresh engine asks to join, which the management service grants to
 // an excluded (not admin-excluded) rank. Only the rank's own engine is stopped, and it was
 // already out of the system.
 //
 // An attempt dmg could not deliver (the management service did not answer) is not counted:
 // DAOS never saw it. After engineRestartMax attempts the operator says so and keeps trying
-// every engineRestartSlowInterval, for an outage outlasts the fast attempts: the test bed's ranks
-// used all three while the link was still down.
+// every engineRestartSlowInterval, for an outage can outlast the fast attempts:
+// a rank can use all three while its link is still down.
 //
 // It only starts engines. Pool membership stays a human's decision (#20): a rank that comes
 // back excluded from a pool still needs `kubectl daos rank reintegrate`.

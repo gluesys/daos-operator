@@ -29,11 +29,11 @@ import (
 	daosv1alpha1 "github.com/gluesys/daos-operator/api/v1alpha1"
 )
 
-// Long outages (a GPU test bed, 2026-12-17).
+// Long outages.
 //
 // A pool whose probe fails only turns Ready Unknown, and a system with ranks down only turns
-// Ready False. Neither changes again while the outage lasts, so nothing new shows: the test bed
-// pool sat at Ready=Unknown for 6 h with no event a human would see (Kubernetes keeps events
+// Ready False. Neither changes again while the outage lasts, so nothing new shows: a pool
+// can sit at Ready=Unknown for hours with no event a human would see (Kubernetes keeps events
 // for an hour). So past outageWarnAfter the operator sends a Warning event, again every
 // outageWarnEvery while it lasts, and exports how long it has lasted as a gauge an alert rule
 // can use without parsing conditions:
