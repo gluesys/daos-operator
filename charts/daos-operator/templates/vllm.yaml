@@ -295,6 +295,9 @@ spec:
             {{- end }}
             {{- end }}
             {{- end }}
+            {{- with include "daos-operator.clientMetricsEnv" .extraEnv }}
+            {{- . | nindent 12 }}
+            {{- end }}
             {{- with .extraEnv }}
             {{- toYaml . | nindent 12 }}
             {{- end }}
