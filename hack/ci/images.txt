@@ -1,9 +1,9 @@
 registry.gitlab.gluesys.com/exastor/daos-operator/daos-operator:65bcaee5
 registry.gitlab.gluesys.com/exastor/daos-operator/daos-hostprep:65bcaee5
 registry.gitlab.gluesys.com/exastor/daos-csi/daos-csi:3f98ab51
-registry.gitlab.gluesys.com/exastor/daos-images/daos-server:2.8.2-exastor-20261223-g536e2ea4
-registry.gitlab.gluesys.com/exastor/daos-images/daos-agent:2.8.2-exastor-20261223-g536e2ea4
-registry.gitlab.gluesys.com/exastor/daos-images/daos-admin:2.8.2-exastor-20261223-g536e2ea4
-registry.gitlab.gluesys.com/exastor/daos-images/daos-client:2.8.2-exastor-20261223-g536e2ea4
-registry.gitlab.gluesys.com/exastor/daos-images/versitygw-daos:2.8.2-exastor-20261223-g536e2ea4-vgw2f226aa1
+registry.gitlab.gluesys.com/exastor/daos-images/daos-server:exastor-2.8.2-r1-ga81c553d
+registry.gitlab.gluesys.com/exastor/daos-images/daos-agent:exastor-2.8.2-r1-ga81c553d
+registry.gitlab.gluesys.com/exastor/daos-images/daos-admin:exastor-2.8.2-r1-ga81c553d
+registry.gitlab.gluesys.com/exastor/daos-images/daos-client:exastor-2.8.2-r1-ga81c553d
+registry.gitlab.gluesys.com/exastor/daos-images/versitygw-daos:2.8.2-exastor-20261228-g3d6472c9-vgw64f04205
 registry.gitlab.gluesys.com/exastor/daos-operator/daos-hostprep:b38a5b86
