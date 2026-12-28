@@ -169,7 +169,7 @@ spec: {systemRef: daos, size: ` + poolSize() + `, redundancyFactor: 0}`)
 		// twice (2026-10-03) and must not be used; -fix28 and every build of the fork's
 		// DAOS backend since (feature/daos-backend, then its 1.12 port) have the workaround, and this
 		// case catches a regression of it.
-		image := envOr("E2E_S3_IMAGE", "registry.gitlab.gluesys.com/exastor/daos-images/versitygw-daos:2.8.2-exastor-20261223-g536e2ea4-vgw2f226aa1")
+		image := envOr("E2E_S3_IMAGE", "registry.gitlab.gluesys.com/exastor/daos-images/versitygw-daos:2.8.2-exastor-20261228-g3d6472c9-vgw64f04205")
 		apply(fmt.Sprintf(`apiVersion: daos.gluesys.com/v1alpha1
 kind: S3Service
 metadata: {name: e2es3}
@@ -385,10 +385,12 @@ spec:
 	// container's space_limit, upstream DAOS has no container quota and says so (ADR-005).
 	It("grows a volume, snapshots it, keeps the old data in it, restores a writable copy, destroys it on approval, prunes by policy and serves CSI VolumeSnapshots (case 14)", func() {
 		client := jsonpath("daossystem", sysName, ".spec.images.client")
-		// the edition the server image is expected to report: the exastor builds carry
-		// "-exastor-" in their tag (daos-images !16); E2E_DAOS_EDITION overrides it
+		// the edition the server image is expected to report: the exastor builds carry "exastor-"
+		// in their tag, 2.8.2-exastor-<date>-g<sha> from daos-images main and
+		// exastor-2.8.2-r<N>-g<sha> from a build train; E2E_DAOS_EDITION overrides it
 		edition := "upstream"
-		if strings.Contains(jsonpath("daossystem", sysName, ".spec.images.server"), "-exastor-") {
+		server := jsonpath("daossystem", sysName, ".spec.images.server")
+		if strings.Contains(server[strings.LastIndex(server, ":")+1:], "exastor-") {
 			edition = "extended"
 		}
 		edition = envOr("E2E_DAOS_EDITION", edition)
