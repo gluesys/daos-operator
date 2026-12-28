@@ -198,6 +198,9 @@ spec:
             - {name: SYS_NAME, value: {{ $sysName | quote }}}
             - {name: AGENT_DIR, value: {{ $agentDir | quote }}}
             - {name: DAOS_AGENT_DRPC_DIR, value: /var/run/daos_agent}
+            {{- with include "daos-operator.clientMetricsEnv" .extraEnv }}
+            {{- . | nindent 12 }}
+            {{- end }}
             {{- with .extraEnv }}
             {{- toYaml . | nindent 12 }}
             {{- end }}

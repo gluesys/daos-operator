@@ -43,10 +43,18 @@ Every selected node gets the same container at the same path.
 | `nodeSelector`, `tolerations` | all nodes, none | where the mount exists |
 | `updateStrategy` | `{type: OnDelete}` | see section 3. `RollingUpdate` takes `maxUnavailable` only: a surge pod would detach the mount the old pod still serves |
 | `resources` | requests 100m / 256Mi, no limit | a memory limit that kills dfuse cuts every user of the mount |
+| `extraEnv` | `[]` | extra environment; an entry named `D_CLIENT_METRICS_REGISTER` replaces the default below |
 
 The pod is privileged and on the host network. Privileged is what lets the mount
 propagate to the host (`Bidirectional`), and with an RDMA provider it is also how dfuse
 reaches the verbs devices. The node needs the node agent (`system.spec.clientAgent`).
+
+With `system.spec.clientAgent.telemetry` on, the pod does not register its client metrics
+with the agent: the chart sets `D_CLIENT_METRICS_REGISTER=0`. The agent is in the host's IPC
+namespace and the pod is not, so the agent could neither read the metrics nor remove their
+shared memory, and every `daos` or `dfuse` process would leave segments behind. Charts up to
+0.4.9 do not set it; with telemetry on, add it to `extraEnv` there, and to any pod of your
+own that uses the node agent's socket. A pod that has filled up is emptied by deleting it.
 
 The container is not created by this entry. Create it with a `DaosContainer` or
 `daos container create`; until it exists the pod waits and logs

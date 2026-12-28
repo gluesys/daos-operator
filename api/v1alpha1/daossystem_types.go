@@ -299,8 +299,13 @@ type ClientAgentSpec struct {
 	// A name sssd gives wins over clientUserMap, which the agent uses only for
 	// a UID it cannot resolve.
 	HostSSSD bool `json:"hostSSSD,omitempty"`
-	// Telemetry enables client metrics on this DaemonSet only. Clients must use
-	// hostIPC: true as well as this agent's socket to share DAOS telemetry memory.
+	// Telemetry enables client metrics on this DaemonSet only. A client's metrics are
+	// collected only when its pod uses this agent's socket and runs with both hostIPC
+	// (DAOS keeps them in SysV shared memory) and hostPID (the memory is keyed by the
+	// client's PID, so clients of separate PID namespaces would share a key). A client
+	// without them must set D_CLIENT_METRICS_REGISTER=0, or each of its processes leaves
+	// shared memory segments behind that the agent cannot remove. The chart's hostMounts
+	// and vLLM pods set it, so their metrics are not collected.
 	// Sidecar agents keep the ordinary, telemetry-disabled configuration.
 	Telemetry ClientTelemetrySpec `json:"telemetry,omitempty"`
 }

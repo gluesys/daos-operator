@@ -113,6 +113,30 @@ for bad in Ondelete '""'; do
         echo "FAIL  csi updateStrategy type $bad was not refused"; fail=1
     fi
 done
+# clients of the node agent do not register their metrics with it (they could not be read, and
+# their shared memory would pile up); an entry's own extraEnv value replaces the default
+if grep -q 'clientMetricsEnv' "$chart/templates/hostmounts.yaml"; then
+    metricsenv() { helm template daos-operator "$chart" -n daos-system "$@" 2>&1 | python3 -c '
+import sys, yaml
+out = []
+for d in yaml.safe_load_all(sys.stdin):
+    if d and d["kind"] in ("DaemonSet", "Deployment"):
+        for c in d["spec"]["template"]["spec"]["containers"]:
+            env = c.get("env") or []
+            if any(e["name"] == "DAOS_AGENT_DRPC_DIR" for e in env) and c["name"] != "daos-csi":
+                out.append(",".join(e.get("value", "?") for e in env if e["name"] == "D_CLIENT_METRICS_REGISTER") or "unset")
+print(" ".join(out))' 2>&1; }
+    check_metricsenv() {   # check_metricsenv <want> <helm args...>
+        local want=$1 got; shift
+        got=$(metricsenv "$@")
+        if [ "$got" = "$want" ]; then echo "ok    D_CLIENT_METRICS_REGISTER: $got"; else echo "FAIL  D_CLIENT_METRICS_REGISTER: $got, want $want"; fail=1; fi
+    }
+    check_metricsenv "0 0" -f "$chart/ci/hostmounts-values.yaml"
+    check_metricsenv "0 1" -f "$chart/ci/hostmounts-values.yaml" \
+        --set 'hostMounts[1].extraEnv[0].name=D_CLIENT_METRICS_REGISTER' --set-string 'hostMounts[1].extraEnv[0].value=1'
+    n=$(metricsenv -f "$chart/ci/vllm-values.yaml")
+    if [ -n "$n" ] && ! grep -qvE '^0( 0)*$' <<<"$n"; then echo "ok    D_CLIENT_METRICS_REGISTER in vLLM: $n"; else echo "FAIL  D_CLIENT_METRICS_REGISTER in vLLM: $n"; fail=1; fi
+fi
 # csi.mountMode (daos-csi ADR-csi-002): pod passes the mount pod flags and a namespaced Role and
 # drops the node plugin's agent sidecar; process (the default) renders none of that; pod without
 # the node agent, and a mode that is neither, are refused with their own message.

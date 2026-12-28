@@ -71,3 +71,20 @@ built-in default is an internal registry, so a public install failed to pull it 
 {{- printf "%s/daos-hostprep:%s" (dir .Values.image.repository) (include "daos-operator.tag" (list .Values.image.tag .Chart.AppVersion "image.tag")) -}}
 {{- end -}}
 {{- end -}}
+
+{{/*
+Environment of the pods that run a DAOS client against the node agent (hostMounts, vLLM);
+the argument is the entry's extraEnv. With spec.clientAgent.telemetry on, the agent tells its
+clients to publish metrics in SysV shared memory and to leave the segments for it to remove. It
+runs in the host's IPC namespace and these pods do not, so it can neither read nor remove them:
+every daos or dfuse process would leave some behind until the pod's IPC namespace is full
+(shmmni, 4096). 0 keeps the client from registering. A client never overrides a variable that is
+already set. Left out when extraEnv names it: the entry's own value wins, with no duplicate.
+*/}}
+{{- define "daos-operator.clientMetricsEnv" -}}
+{{- $set := false -}}
+{{- range . }}{{ if eq (.name | toString) "D_CLIENT_METRICS_REGISTER" }}{{ $set = true }}{{ end }}{{ end -}}
+{{- if not $set -}}
+- {name: D_CLIENT_METRICS_REGISTER, value: "0"}
+{{- end -}}
+{{- end -}}
