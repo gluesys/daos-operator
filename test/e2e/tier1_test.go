@@ -385,10 +385,12 @@ spec:
 	// container's space_limit, upstream DAOS has no container quota and says so (ADR-005).
 	It("grows a volume, snapshots it, keeps the old data in it, restores a writable copy, destroys it on approval, prunes by policy and serves CSI VolumeSnapshots (case 14)", func() {
 		client := jsonpath("daossystem", sysName, ".spec.images.client")
-		// the edition the server image is expected to report: the exastor builds carry
-		// "-exastor-" in their tag (daos-images !16); E2E_DAOS_EDITION overrides it
+		// the edition the server image is expected to report: the exastor builds carry "exastor-"
+		// in their tag, 2.8.2-exastor-<date>-g<sha> from daos-images main and
+		// exastor-2.8.2-r<N>-g<sha> from a build train; E2E_DAOS_EDITION overrides it
 		edition := "upstream"
-		if strings.Contains(jsonpath("daossystem", sysName, ".spec.images.server"), "-exastor-") {
+		server := jsonpath("daossystem", sysName, ".spec.images.server")
+		if strings.Contains(server[strings.LastIndex(server, ":")+1:], "exastor-") {
 			edition = "extended"
 		}
 		edition = envOr("E2E_DAOS_EDITION", edition)
