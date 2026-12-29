@@ -58,6 +58,8 @@ sees under `warnings`.
 | NVMe for DAOS | no filesystem or partition-table signature left on it: `wipefs -a /dev/nvmeXn1` (destroys what was there) | `bindNvme: true` binds nothing (`bound=0`): SPDK skips a disk it thinks is in use |
 | Hugepages | after `vm.nr_hugepages` is raised (hostprep raises it to `nrHugepages`), **restart the kubelet** once | server pods Pending with `Insufficient hugepages-2Mi`: the kubelet counts hugepages only at start |
 | THP | `transparent_hugepage=never` (kernel command line, or `hostPrep.disableTHP: true`) | daos_server exits with `code = 623` |
+| Two engines per node | every entry of `spec.engines` lists its own devices in `bdevList`. An empty list means every device found on the node, for each engine | the operator refuses the configuration: `engines 0 and 1 both get device ...` in `status.nodeConfigs`. Operator v0.3.9 and older: server pods crash-loop with `code = 713` |
+| Device classes on a node | `bdevClass: nvme` for every engine. An `nvme` engine next to a `kdev` or `file` engine on the same node is not supported | `dmg storage query usage` crashes daos_server, and when the nvme engine dies the other engine takes hold of its NVMe devices |
 | MD-on-SSD pool size | `memRatioPercent` (e.g. 10) on a pool bigger than the RAM tier can hold at mem-ratio 100 | `dmg pool create` fails with `DER_NOSPACE` |
 
 ---

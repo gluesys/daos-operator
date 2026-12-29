@@ -257,3 +257,32 @@ func TestAgentCredentials(t *testing.T) {
 		}
 	}
 }
+
+func TestServerRefusesADeviceGivenToTwoEngines(t *testing.T) {
+	cfg := func(e0, e1 Engine) ServerConfig {
+		e0.Index, e0.FabricIface, e1.Index, e1.FabricIface = 0, "ib0", 1, "ib1"
+		return ServerConfig{SystemName: "daos", MsReplicas: []string{"10.0.0.1"}, Engines: []Engine{e0, e1}}
+	}
+	tier := func(d string) []Tier {
+		return []Tier{{Class: "nvme", Roles: []string{"wal", "meta", "data"}, Bdevs: []string{d}}}
+	}
+	for name, tc := range map[string]struct {
+		c    ServerConfig
+		want string
+	}{
+		"both engines got every discovered device": {cfg(Engine{Bdevs: []string{"0000:03:00.0", "0000:04:00.0"}},
+			Engine{Bdevs: []string{"0000:03:00.0", "0000:04:00.0"}}), "engines 0 and 1 both get device 0000:03:00.0"},
+		"tier against single tier, other case": {cfg(Engine{Tiers: tier("0000:AF:00.0")},
+			Engine{Bdevs: []string{"0000:af:00.0"}}), "engines 0 and 1 both get device 0000:af:00.0"},
+		"own devices": {cfg(Engine{Bdevs: []string{"0000:03:00.0"}}, Engine{Bdevs: []string{"0000:04:00.0"}}), ""},
+		"own tiers":   {cfg(Engine{Tiers: tier("0000:03:00.0")}, Engine{Tiers: tier("0000:04:00.0")}), ""},
+	} {
+		_, err := Server(tc.c)
+		if tc.want == "" && err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+		if tc.want != "" && (err == nil || !strings.Contains(err.Error(), tc.want) || !strings.Contains(err.Error(), "bdevList")) {
+			t.Errorf("%s: got %v, want %q", name, err, tc.want)
+		}
+	}
+}

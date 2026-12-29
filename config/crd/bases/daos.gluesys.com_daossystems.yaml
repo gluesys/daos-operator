@@ -328,8 +328,10 @@ spec:
                     bdevList:
                       description: |-
                         BdevList is the NVMe PCI address list. Empty means the operator discovers
-                        VFIO-bound devices on the node. Dual-port chassis: the operator must verify
-                        PCI DSN uniqueness across nodes before format (2026-09-03 incident).
+                        VFIO-bound devices on the node and gives the engine all of them, so with more
+                        than one engine per node every engine needs its own list. Dual-port chassis:
+                        the operator must verify PCI DSN uniqueness across nodes before format
+                        (2026-09-03 incident).
                       items:
                         type: string
                       type: array

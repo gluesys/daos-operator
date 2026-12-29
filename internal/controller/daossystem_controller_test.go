@@ -247,6 +247,73 @@ var _ = Describe("DaosSystem Controller", func() {
 		Expect(n3.Message).NotTo(HavePrefix("waiting for node facts"))
 	})
 
+	Context("with more than one engine per node", func() {
+		// what a server pod of n1 runs with: its daos_server.yml and its pod template
+		n1Runs := func() (string, string, string) {
+			cm, sts := &corev1.ConfigMap{}, &appsv1.StatefulSet{}
+			key := types.NamespacedName{Namespace: "daos-test", Name: "t1-server-n1"}
+			Expect(k8sClient.Get(ctx, key, cm)).To(Succeed())
+			Expect(k8sClient.Get(ctx, key, sts)).To(Succeed())
+			return cm.Data[keyServerYML], cm.ResourceVersion, sts.Spec.Template.String()
+		}
+		messageOf := func(node string) string {
+			for _, nc := range getSys().Status.NodeConfigs {
+				if nc.Node == node {
+					return nc.Message
+				}
+			}
+			return ""
+		}
+
+		It("refuses engines that each discover every device, before any pod starts", func() {
+			sys := getSys()
+			sys.Spec.Engines = append(sys.Spec.Engines, *sys.Spec.Engines[0].DeepCopy())
+			Expect(k8sClient.Update(ctx, sys)).To(Succeed())
+			reconcileOnce()
+			Expect(cond(getSys(), daosv1alpha1.ConditionConfigRendered).Status).To(Equal(metav1.ConditionFalse))
+			Expect(messageOf("n1")).To(ContainSubstring("engines 0 and 1 both get device 0000:03:00.0"))
+			Expect(messageOf("n1")).To(ContainSubstring("bdevList"))
+			for _, n := range []string{"n1", "n2"} {
+				err := k8sClient.Get(ctx, types.NamespacedName{Namespace: "daos-test", Name: "t1-server-" + n}, &appsv1.StatefulSet{})
+				Expect(apierrors.IsNotFound(err)).To(BeTrue(), "no server workload on "+n)
+			}
+		})
+
+		It("leaves a running system's devices as they are", func() {
+			By("one engine on discovered devices")
+			reconcileOnce()
+			yml, rev, tmpl := n1Runs()
+			Expect(yml).To(ContainSubstring("0000:03:00.0"))
+			Expect(yml).To(ContainSubstring("0000:04:00.0"))
+
+			By("a second engine without its own list is refused: the running config and pod template stay")
+			sys := getSys()
+			sys.Spec.Engines = append(sys.Spec.Engines, *sys.Spec.Engines[0].DeepCopy())
+			Expect(k8sClient.Update(ctx, sys)).To(Succeed())
+			reconcileOnce()
+			Expect(messageOf("n1")).To(ContainSubstring("both get device"))
+			yml2, rev2, tmpl2 := n1Runs()
+			Expect(yml2).To(Equal(yml))
+			Expect(rev2).To(Equal(rev))
+			Expect(tmpl2).To(Equal(tmpl))
+		})
+
+		It("gives each engine exactly the devices its own list names, on every reconcile", func() {
+			sys := getSys()
+			sys.Spec.Engines = append(sys.Spec.Engines, *sys.Spec.Engines[0].DeepCopy())
+			sys.Spec.Engines[0].BdevList, sys.Spec.Engines[1].BdevList = []string{"0000:04:00.0"}, []string{"0000:03:00.0"}
+			Expect(k8sClient.Update(ctx, sys)).To(Succeed())
+			reconcileOnce()
+			yml, rev, _ := n1Runs()
+			Expect(strings.Count(yml, "0000:03:00.0")).To(Equal(1))
+			Expect(strings.Count(yml, "0000:04:00.0")).To(Equal(1))
+			Expect(strings.Index(yml, "0000:04:00.0")).To(BeNumerically("<", strings.Index(yml, "0000:03:00.0")), "engine 0 keeps the device its list names")
+			reconcileOnce()
+			_, rev2, _ := n1Runs()
+			Expect(rev2).To(Equal(rev))
+		})
+	})
+
 	It("reports engines that are down while their server pods are Ready (#37)", func() {
 		f := &fakeDmg{script: map[string]*dmg.Result{"system query -v": {Done: true, Output: dmgMembers}}}
 		reconcileWith(f)
@@ -740,6 +807,7 @@ var _ = Describe("DaosSystem Controller", func() {
 		f := &fakeDmg{script: map[string]*dmg.Result{"system query -v": {Done: true, Output: dmgMembers}}}
 		sys := getSys()
 		sys.Spec.Engines = append(sys.Spec.Engines, sys.Spec.Engines[0])
+		sys.Spec.Engines[0].BdevList, sys.Spec.Engines[1].BdevList = []string{"0000:03:00.0"}, []string{"0000:04:00.0"}
 		Expect(k8sClient.Update(ctx, sys)).To(Succeed())
 		reconcileWith(f)
 		markServersReady("n1", "n2")
