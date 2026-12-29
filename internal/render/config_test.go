@@ -274,6 +274,10 @@ func TestServerRefusesADeviceGivenToTwoEngines(t *testing.T) {
 			Engine{Bdevs: []string{"0000:03:00.0", "0000:04:00.0"}}), "engines 0 and 1 both get device 0000:03:00.0"},
 		"tier against single tier, other case": {cfg(Engine{Tiers: tier("0000:AF:00.0")},
 			Engine{Bdevs: []string{"0000:af:00.0"}}), "engines 0 and 1 both get device 0000:af:00.0"},
+		"same file": {cfg(Engine{BdevClass: "file", Bdevs: []string{"/data/Disk0"}},
+			Engine{BdevClass: "file", Bdevs: []string{"/data/Disk0"}}), "engines 0 and 1 both get device /data/Disk0"},
+		"file paths that differ in case only": {cfg(Engine{BdevClass: "file", Bdevs: []string{"/data/Disk0"}},
+			Engine{BdevClass: "file", Bdevs: []string{"/data/disk0"}}), ""},
 		"own devices": {cfg(Engine{Bdevs: []string{"0000:03:00.0"}}, Engine{Bdevs: []string{"0000:04:00.0"}}), ""},
 		"own tiers":   {cfg(Engine{Tiers: tier("0000:03:00.0")}, Engine{Tiers: tier("0000:04:00.0")}), ""},
 	} {

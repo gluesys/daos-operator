@@ -154,20 +154,23 @@ engines:
 func checkBdevOverlap(engines []Engine) error {
 	owner := map[string]int{}
 	for _, e := range engines {
-		devs := append([]string{}, e.Bdevs...)
-		if len(e.Tiers) > 0 {
-			devs = devs[:0]
-			for _, t := range e.Tiers {
-				devs = append(devs, t.Bdevs...)
-			}
+		tiers := e.Tiers
+		if len(tiers) == 0 {
+			tiers = []Tier{{Class: e.BdevClass, Bdevs: e.Bdevs}}
 		}
-		for _, d := range devs {
-			k := strings.ToLower(d)
-			if o, ok := owner[k]; ok && o != e.Index {
-				return fmt.Errorf("render: engines %d and %d both get device %s: with more than one engine per node, "+
-					"list each engine's own devices in its bdevList (an empty list means every device found on the node)", o, e.Index, d)
+		for _, t := range tiers {
+			for _, d := range t.Bdevs {
+				k := d
+				// PCI addresses are hexadecimal; kdev and file paths are case-sensitive
+				if t.Class == "nvme" {
+					k = strings.ToLower(d)
+				}
+				if o, ok := owner[k]; ok && o != e.Index {
+					return fmt.Errorf("render: engines %d and %d both get device %s: with more than one engine per node, "+
+						"list each engine's own devices in its bdevList (an empty list means every device found on the node)", o, e.Index, d)
+				}
+				owner[k] = e.Index
 			}
-			owner[k] = e.Index
 		}
 	}
 	return nil
