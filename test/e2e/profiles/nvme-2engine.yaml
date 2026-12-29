@@ -1,0 +1,62 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 Gluesys Co., Ltd.
+#
+# Tier 2 프로파일: 저장 노드 3대, 노드당 NVMe 엔진 2개(QEMU NVMe 하나씩, uio_pci_generic). 6 rank, ib0 공유,
+# fabric 포트 31316/31416. 소켓이 2개인 운영 노드의 모양이다. bdevList 를 비우면 두 엔진이 같은 디스크를
+# 받으므로 엔진마다 적는다.
+# 노드 메모리 24 GiB: 타깃 2 는 hugepage 3072(6 GiB)에 맞춘 값이다. 엔진마다 (타깃+1)×512 장이 필요해
+# 타깃 4 면 5120 장이고, 3072 장으로는 엔진 하나가 DER_NOMEM 으로 죽는다. 메모리 예약은 6 GiB 라야 검사를 통과한다.
+image:
+  repository: registry.gitlab.gluesys.com/exastor/daos-operator/daos-operator
+  tag: "65bcaee5"
+imagePullSecrets:
+  - name: gitlab-registry
+hostprep:
+  defaultImage: registry.gitlab.gluesys.com/exastor/daos-operator/daos-hostprep:65bcaee5
+system:
+  create: true
+  name: daos
+  spec:
+    version: "2.8.2"
+    namespace: daos-system
+    images:
+      server: registry.gitlab.gluesys.com/exastor/daos-images/daos-server:exastor-2.8.2-r1-ga81c553d
+      agent:  registry.gitlab.gluesys.com/exastor/daos-images/daos-agent:exastor-2.8.2-r1-ga81c553d
+      admin:  registry.gitlab.gluesys.com/exastor/daos-images/daos-admin:exastor-2.8.2-r1-ga81c553d
+      client: registry.gitlab.gluesys.com/exastor/daos-images/daos-client:exastor-2.8.2-r1-ga81c553d
+    placement: dedicated
+    nodeSelector:
+      daos.gluesys.com/role: storage
+    msReplicas: 3
+    provider: "ofi+verbs;ofi_rxm"
+    allowInsecure: true
+    systemRamReservedGiB: 6
+    nrHugepages: 3072
+    disableVFIO: true
+    engines:
+      - targets: 2
+        helpers: 0
+        fabricIface: ib0
+        bdevClass: nvme
+        bdevList: ["0000:00:03.0"]
+        scmSizeGiB: 4
+      - targets: 2
+        helpers: 0
+        fabricIface: ib0
+        bdevClass: nvme
+        bdevList: ["0000:00:04.0"]
+        scmSizeGiB: 4
+    hostPrep:
+      enabled: true
+      bindNvme: true
+csi:
+  enabled: true
+  image:
+    repository: registry.gitlab.gluesys.com/exastor/daos-csi/daos-csi
+    tag: 3f98ab51  # main with the agent socket volume (csi!21)
+  expansion: {enabled: true}
+  snapshots: {enabled: true}  # VolumeSnapshot: the suite installs the CRDs and snapshot-controller
+  storageClasses:
+    - name: daos-e2e
+      reclaimPolicy: Delete
+      parameters: {pool: e2epool, oclass: SX, dirOclass: S1, rdFac: "0", chunkSize: "4194304", csum: crc32}
