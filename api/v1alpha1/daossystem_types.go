@@ -52,8 +52,10 @@ type EngineSpec struct {
 	// +kubebuilder:default=31316
 	FabricPort int32 `json:"fabricPort,omitempty"`
 	// BdevList is the NVMe PCI address list. Empty means the operator discovers
-	// VFIO-bound devices on the node. Dual-port chassis: the operator must verify
-	// PCI DSN uniqueness across nodes before format (2026-09-03 incident).
+	// VFIO-bound devices on the node and gives the engine all of them, so with more
+	// than one engine per node every engine needs its own list. Dual-port chassis:
+	// the operator must verify PCI DSN uniqueness across nodes before format
+	// (2026-09-03 incident).
 	BdevList []string `json:"bdevList,omitempty"`
 	// ScmSizeGiB is the tmpfs (MD-on-SSD metadata) size; reflected 1:1 into the
 	// pod memory request so the scheduler sees it (ADR-002). DAOS refuses less

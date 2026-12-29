@@ -148,6 +148,34 @@ engines:
 {{- end}}
 `))
 
+// checkBdevOverlap refuses a device given to two engines. daos_server refuses it too
+// (code 713), but only as a crash loop. The usual cause is two engines with an empty
+// bdevList: each one gets every device discovered on the node.
+func checkBdevOverlap(engines []Engine) error {
+	owner := map[string]int{}
+	for _, e := range engines {
+		tiers := e.Tiers
+		if len(tiers) == 0 {
+			tiers = []Tier{{Class: e.BdevClass, Bdevs: e.Bdevs}}
+		}
+		for _, t := range tiers {
+			for _, d := range t.Bdevs {
+				k := d
+				// PCI addresses are hexadecimal; kdev and file paths are case-sensitive
+				if t.Class == "nvme" {
+					k = strings.ToLower(d)
+				}
+				if o, ok := owner[k]; ok && o != e.Index {
+					return fmt.Errorf("render: engines %d and %d both get device %s: with more than one engine per node, "+
+						"list each engine's own devices in its bdevList (an empty list means every device found on the node)", o, e.Index, d)
+				}
+				owner[k] = e.Index
+			}
+		}
+	}
+	return nil
+}
+
 // Server renders daos_server.yml.
 func Server(c ServerConfig) (string, error) {
 	if c.SystemName == "" || len(c.MsReplicas) == 0 || len(c.Engines) == 0 {
@@ -196,6 +224,9 @@ func Server(c ServerConfig) (string, error) {
 		if e.BdevClass == "" {
 			c.Engines[i].BdevClass = "nvme"
 		}
+	}
+	if err := checkBdevOverlap(c.Engines); err != nil {
+		return "", err
 	}
 	label := c.Label
 	if label == "" {
