@@ -408,6 +408,20 @@ On upstream DAOS the field is reported, not enforced (`SpaceLimit=Unsupported`,
 daos-csi passes each PVC's size as `spaceLimit` (StorageClass `spaceLimit: "false"`
 to opt out), and with `csi.expansion.enabled` growing a PVC moves the limit.
 
+**What an application sees at the limit depends on the DAOS client.** The extended
+edition refuses the write with an error code of its own, `DER_DQUOT` (-3001), which its
+client turns into `EDQUOT` ("Disk quota exceeded"). An upstream client does not know the
+code and returns `EIO` ("Input/output error") instead. The published daos-csi image carries
+the upstream client (2.8.0 in v0.3.9), so with extended edition servers a volume that
+reached its limit looks like a failing disk. To tell the two apart:
+
+- the client log (the daos-csi node plugin, or the mount pod with `csi.mountMode: pod`)
+  has `DER_UNKNOWN(-3001)`;
+- the engine log has `quota exceeded: used … > limit …`.
+
+Data already in the volume is not affected. Free space in the volume or grow the PVC. This
+does not apply to upstream servers, which have no such limit.
+
 `spaceLimit` must be positive (remove it for no limit). If a limit is changed while
 the previous `set-prop` still runs, the value that Job set is recorded and the new
 one is set right after.
