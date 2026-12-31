@@ -591,6 +591,72 @@ The CSI controller's Service `daos-csi-controller-metrics` (`csi.metrics.enabled
 labelled `app.kubernetes.io/name: daos-csi`, `app.kubernetes.io/component: controller-metrics`
 and serves plain HTTP.
 
+### An S3 key stays locked after its gateway is killed
+
+A versitygw gateway takes a lock in DAOS for each key it overwrites or deletes, and the
+lock has no expiry. A gateway killed at that moment (SIGKILL, a crash, a node losing
+power) leaves the lock behind: every later `PUT` and `DELETE` of that key waits until the
+client times out, and starting the gateway again does not help. Reads of the key and
+writes to other keys are not affected.
+
+An operator removes the lock by hand, with the gateway's own command. The names below
+are the `S3Service` (`<svc>`) and the pool's DAOS label (`<pool>`: the DaosPool's name, or
+`spec.label` on an external pool). If the DaosSystem sets `spec.systemName`, add
+`--system <name>` after `--pool <pool>`.
+
+1. **List the locks.** They are named by the SHA-256 of the key, not by the key.
+
+   ```bash
+   kubectl -n <ns> exec deploy/<svc> -c versitygw -- \
+     versitygw daos --pool <pool> lock list --bucket <bucket>
+   ```
+
+2. **Make sure the gateway that took the lock is gone.** A normal write holds a lock for
+   a moment too, and removing the lock of a live gateway can lose a write. Do not go by
+   `host` and `pid`: the gateway uses the host network, so `host` is the node, and `pid`
+   is counted inside the pod, so a new pod often has the same one. Compare the lock's
+   `acquired_at` with the start of the gateway now running on that node, if there is one. A
+   lock older than that start belongs to an earlier gateway; check on the node that no
+   earlier `versitygw` process is left (a force-deleted pod disappears from the API before its processes are
+   known to have stopped).
+
+   ```bash
+   kubectl -n <ns> get pod -l app.kubernetes.io/instance=<svc> -o wide
+   kubectl -n <ns> get pod <gateway-pod> \
+     -o jsonpath='{.status.containerStatuses[?(@.name=="versitygw")].state.running.startedAt}'
+   ```
+
+3. **Stop the writers of that key, then restart the gateways.** A `PUT` that timed out
+   at the client is still waiting inside the gateway, and it is stored the moment the lock
+   goes. The restart drops it. Without a `nodeSelector` the new pod may start on another
+   node.
+
+   ```bash
+   kubectl -n <ns> rollout restart deploy/<svc>
+   kubectl -n <ns> rollout status deploy/<svc>
+   ```
+
+4. **Check that the owner is still the same, and remove the lock.** `--owner` takes the
+   `owner` string exactly as printed; `--key-hash <hash>` works in place of `--key`.
+
+   ```bash
+   kubectl -n <ns> exec deploy/<svc> -c versitygw -- \
+     versitygw daos --pool <pool> lock inspect --bucket <bucket> --key <key>
+   kubectl -n <ns> exec deploy/<svc> -c versitygw -- \
+     versitygw daos --pool <pool> lock recover --bucket <bucket> --key <key> \
+     --owner '<owner>' --confirm-stopped
+   ```
+
+   It refuses when the owner has changed or `--confirm-stopped` is missing.
+
+Measured on the CI cluster (three ranks, one gateway, 16 keys being overwritten all the
+time): deleting the gateway pod left no lock in 10 tries, nor did deleting it with
+`--force --grace-period=0` in 10 more; killing the process with SIGKILL left 2 to 10
+locks in 6 of 7. Every key read back whole each time. Skipping the restart in step 3 did
+store a `PUT` that had already failed at the client. Not tested: a node losing power,
+several gateways, and a system with `spec.client.fabricSubnet` (the gateway works out its
+fabric interface when it starts, and a `kubectl exec` shell does not get that setting).
+
 ### A pool someone else manages
 
 `spec.external: true` makes a DaosPool a read-only view of a pool that is
