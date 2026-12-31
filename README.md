@@ -599,63 +599,86 @@ power) leaves the lock behind: every later `PUT` and `DELETE` of that key waits 
 client times out, and starting the gateway again does not help. Reads of the key and
 writes to other keys are not affected.
 
-An operator removes the lock by hand, with the gateway's own command. The names below
-are the `S3Service` (`<svc>`) and the pool's DAOS label (`<pool>`: the DaosPool's name, or
-`spec.label` on an external pool). If the DaosSystem sets `spec.systemName`, add
-`--system <name>` after `--pool <pool>`.
+An operator removes the lock by hand, with the gateway's own command. Set the names for
+your `S3Service`, its gateway pod and the pool, and define the function the steps use. It
+runs the command with the fabric address the running gateway uses: with
+`spec.client.fabricSubnet` set, a plain `kubectl exec` does not have that address, and on
+a node with several addresses the command can hang.
+
+```bash
+NS=<namespace>; SVC=<s3service>; BUCKET=<bucket>
+POOL=<pool>      # the DaosPool's name, or spec.label on an external pool
+kubectl -n $NS get pod -l app.kubernetes.io/instance=$SVC -o wide
+POD=<gateway-pod>
+
+vgw_lock() {
+  kubectl -n $NS exec $POD -c versitygw -- bash -c '
+    for p in /proc/[0-9]*; do
+      [ "$(cat $p/comm 2>/dev/null)" = versitygw ] || continue
+      while IFS= read -r -d "" e; do
+        case $e in D_INTERFACE=*|D_DOMAIN=*) export "$e";; esac
+      done < $p/environ
+    done
+    exec versitygw daos --pool "$0" lock "$@"' $POOL "$@"
+}
+```
+
+If the DaosSystem sets `spec.systemName`, add `--system <name>` after `--pool "$0"`.
 
 1. **List the locks.** They are named by the SHA-256 of the key, not by the key.
 
    ```bash
-   kubectl -n <ns> exec deploy/<svc> -c versitygw -- \
-     versitygw daos --pool <pool> lock list --bucket <bucket>
+   vgw_lock list --bucket $BUCKET
    ```
 
 2. **Make sure the gateway that took the lock is gone.** A normal write holds a lock for
    a moment too, and removing the lock of a live gateway can lose a write. Do not go by
    `host` and `pid`: the gateway uses the host network, so `host` is the node, and `pid`
    is counted inside the pod, so a new pod often has the same one. Compare the lock's
-   `acquired_at` with the start of the gateway now running on that node, if there is one. A
-   lock older than that start belongs to an earlier gateway; check on the node that no
-   earlier `versitygw` process is left (a force-deleted pod disappears from the API before its processes are
-   known to have stopped).
+   `acquired_at` with the start of the gateway now running on that node, if there is one.
+   A lock older than that start belongs to an earlier gateway. Check on the node that no
+   earlier `versitygw` process is left: a force-deleted pod disappears from the API before
+   its processes are known to have stopped.
 
    ```bash
-   kubectl -n <ns> get pod -l app.kubernetes.io/instance=<svc> -o wide
-   kubectl -n <ns> get pod <gateway-pod> \
+   kubectl -n $NS get pod $POD \
      -o jsonpath='{.status.containerStatuses[?(@.name=="versitygw")].state.running.startedAt}'
    ```
 
-3. **Stop the writers of that key, then restart the gateways.** A `PUT` that timed out
-   at the client is still waiting inside the gateway, and it is stored the moment the lock
-   goes. The restart drops it. Without a `nodeSelector` the new pod may start on another
-   node.
+3. **Stop the writers of that key, then restart the gateway container in every gateway
+   pod of the service.** A `PUT` that timed out at the client is still waiting inside the
+   gateway, and it is stored the moment the lock goes; the restart drops it. **Do not
+   delete the pod or roll the Deployment for this** unless `spec.iam.claimName` or an
+   external IAM is set: otherwise the S3 users and keys live in the pod and are lost with
+   it. This ends the gateway process and lets the kubelet start it again in the same pod
+   (S3 requests to it fail meanwhile):
 
    ```bash
-   kubectl -n <ns> rollout restart deploy/<svc>
-   kubectl -n <ns> rollout status deploy/<svc>
+   kubectl -n $NS exec $POD -c versitygw -- bash -c '
+     for p in /proc/[0-9]*; do
+       [ "$(cat $p/comm 2>/dev/null)" = versitygw ] && kill -TERM ${p#/proc/}
+     done; true'
    ```
+
+   Go on when the `startedAt` of step 2 has changed and the pod is Ready again.
 
 4. **Check that the owner is still the same, and remove the lock.** `--owner` takes the
-   `owner` string exactly as printed; `--key-hash <hash>` works in place of `--key`.
+   `owner` string exactly as printed; `--key-hash <hash>` works in place of `--key`. It
+   refuses when the owner has changed or `--confirm-stopped` is missing.
 
    ```bash
-   kubectl -n <ns> exec deploy/<svc> -c versitygw -- \
-     versitygw daos --pool <pool> lock inspect --bucket <bucket> --key <key>
-   kubectl -n <ns> exec deploy/<svc> -c versitygw -- \
-     versitygw daos --pool <pool> lock recover --bucket <bucket> --key <key> \
-     --owner '<owner>' --confirm-stopped
+   vgw_lock inspect --bucket $BUCKET --key <key>
+   vgw_lock recover --bucket $BUCKET --key <key> --owner '<owner>' --confirm-stopped
    ```
-
-   It refuses when the owner has changed or `--confirm-stopped` is missing.
 
 Measured on the CI cluster (three ranks, one gateway, 16 keys being overwritten all the
 time): deleting the gateway pod left no lock in 10 tries, nor did deleting it with
 `--force --grace-period=0` in 10 more; killing the process with SIGKILL left 2 to 10
-locks in 6 of 7. Every key read back whole each time. Skipping the restart in step 3 did
-store a `PUT` that had already failed at the client. Not tested: a node losing power,
-several gateways, and a system with `spec.client.fabricSubnet` (the gateway works out its
-fabric interface when it starts, and a `kubectl exec` shell does not get that setting).
+locks in 6 of 7. Every key read back whole each time. Removing a lock without step 3 did
+store a `PUT` that had already failed at the client. The steps above were run with
+`fabricSubnet` set, two addresses on the fabric interface and the S3 users kept in the
+pod: a non-root user's key still worked afterwards, and it was gone after a pod
+replacement. Not tested: a node losing power, and several gateways.
 
 ### A pool someone else manages
 
